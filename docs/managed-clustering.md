@@ -1,5 +1,8 @@
 # Managed clustering
 
+For common values and administrator access, see the
+[configuration reference](configuration.md).
+
 `cluster.enabled` creates one `OrderedReady` StatefulSet. Ordinal zero
 starts as primary; Technitium's saved cluster state determines the current
 primary after that. `cluster.secondaries` counts additional members, so
@@ -36,6 +39,8 @@ certificate must cover every member's DNS name. Set
 `/peer-tls/server/keystore.p12`, for automatic certificate reload. Existing servers
 must have matching saved certificate paths and passwords. This certificate serves
 the web UI and cluster API; ingress TLS is separate.
+
+Service names below assume Helm release `dns` with default naming.
 
 | Service | Purpose |
 | --- | --- |
