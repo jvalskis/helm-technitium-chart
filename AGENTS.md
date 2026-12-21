@@ -21,3 +21,20 @@ checksum in `action-test.yaml`. The install smoke test runs on a disposable kind
 cluster. Chart tests and secret scanning cover pull requests to any branch,
 including drafts and stacked changes. Release publishing calls the chart tests
 before uploading packages.
+
+## Releases
+
+Run the **Prepare Release** workflow from the branch to release (normally
+`main`). Enter a new chart `version`; leave `app_version` blank for chart-only
+changes, or set it deliberately when upgrading Technitium DNS Server. The
+workflow creates or updates a `prepare-release-v<version>` pull request against
+the selected branch.
+
+Preparation requires a repository secret named `RELEASE_TOKEN`, with contents
+and pull-request write access to this repository, so the resulting PR runs CI.
+Use the same token setup as the Mealie chart repository.
+
+Merge the preparation PR after its checks pass. From the merged commit, create
+and push a `v<version>` tag. The **Release** workflow checks the tag against
+`technitium/Chart.yaml`, runs chart tests, and publishes the same package to GHCR
+and the GitHub Release. Use a new version for every release.
