@@ -2,17 +2,17 @@
 
 ## v0.6.1 - 2026-11-07
 
-### What Changed 👀
+### What Changed
 
-#### 🐛 Bug Fixes
-
-- fix(tracker): file an issue for new Technitium versions and open no PR @Bugs5382 (#74)
-
-#### ⚠️ Changes
+#### Bug Fixes
 
 - fix(tracker): file an issue for new Technitium versions and open no PR @Bugs5382 (#74)
 
-#### 🧩 Dependency Updates
+#### Changes
+
+- fix(tracker): file an issue for new Technitium versions and open no PR @Bugs5382 (#74)
+
+#### Dependency Updates
 
 - chore(deps): bump Technitium DNS Server to 15.6.2 @Bugs5382 (#77)
 
@@ -22,9 +22,9 @@
 
 ## v0.6.0 - 2026-10-28
 
-### What Changed 👀
+### What Changed
 
-#### 🚀 Features
+#### Features
 
 - feat: expose DNS and service-account settings @jvalskis (#66)
 
@@ -34,9 +34,9 @@
 
 ## v0.5.0 - 2026-10-26
 
-### What Changed 👀
+### What Changed
 
-#### 🚀 Features
+#### Features
 
 - feat(cluster): support native Deployment affinity @jvalskis (#64)
 
@@ -46,9 +46,9 @@
 
 ## v0.4.1 - 2026-10-24
 
-### What Changed 👀
+### What Changed
 
-#### 🐛 Bug Fixes
+#### Bug Fixes
 
 - fix(cluster): match primary service naming to the chart fullname @jvalskis (#62)
 
@@ -58,14 +58,14 @@
 
 ## v0.4.0 - 2026-10-08
 
-### What Changed 👀
+### What Changed
 
-#### 🚀 Features
+#### Features
 
 - feat(secrets): support externally managed admin secrets @jvalskis (#57)
 - feat(publish): push the chart to ghcr.io as an OCI artifact on release @Bugs5382 (#55)
 
-#### 🧩 Dependency Updates
+#### Dependency Updates
 
 - chore(deps): bump Technitium DNS Server to 15.6.0 @Bugs5382 (#58)
 
@@ -75,25 +75,25 @@
 
 ## v0.3.0 - 2026-09-26
 
-### What Changed 👀
+### What Changed
 
-#### 🚀 Features
+#### Features
 
 - feat: register cluster nodes at stable ClusterIPs and allow pod networks @Bugs5382 (#48)
 - feat: run without a PVC, with zone bootstrap on every start @Bugs5382 (#47)
 - feat: add service labels passthrough to the Service templates @Bugs5382 (#40)
 - feat: enforce Recreate update strategy (reject RollingUpdate) @Bugs5382 (#31)
 
-#### 🐛 Bug Fixes
+#### Bug Fixes
 
 - fix(ci-values): use hash license headers in the example values files @Bugs5382 (#45)
 - fix(cluster-join): resolve pod IPs through EndpointSlices @Bugs5382 (#39)
 
-#### 📄 Documentation
+#### Documentation
 
 - docs(readme): apply the lite emoji treatment @Bugs5382 (#36)
 
-#### 🧩 Dependency Updates
+#### Dependency Updates
 
 - chore(deps): bump Technitium DNS Server to 15.5.1 @Bugs5382 (#46)
 
@@ -103,9 +103,9 @@
 
 ## v0.2.0 - 2026-06-13
 
-### What Changed 👀
+### What Changed
 
-#### 🚀 Features
+#### Features
 
 - feat: updates @Bugs5382 (#23)
 
@@ -115,14 +115,14 @@
 
 ## v0.1.0 - 2026-04-24
 
-### What Changed 👀
+### What Changed
 
-#### 🚀 Features
+#### Features
 
 - feat: added all env @Bugs5382 (#13)
 - feat: helm chart creation @Bugs5382 (#2)
 
-#### 🐛 Bug Fixes
+#### Bug Fixes
 
 - fix: updated pvc vol mount @Bugs5382 (#11)
 

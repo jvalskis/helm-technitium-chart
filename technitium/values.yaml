@@ -206,12 +206,12 @@ dnsConfig: {}
 # Native Kubernetes affinity rules for Technitium DNS members.
 # Supports nodeAffinity, podAffinity, and podAntiAffinity. Values are evaluated
 # as Helm templates in the release context. Empty means no affinity rules.
-# Does not apply to cluster hooks or the observer. See README for anti-affinity examples.
+# Does not apply to cluster hooks or the observer. See docs/configuration.md for anti-affinity examples.
 affinity: {}
 
 # Pod-level security context. Defaults satisfy the Kubernetes
-# "restricted" Pod Security Standard. Override with `{}` if your
-# Technitium image variant cannot run as a non-root user.
+# "restricted" Pod Security Standard. Customize these fields for your image;
+# set podSecurityContext to null to omit the pod-level context.
 # The `ip_unprivileged_port_start` sysctl lets uid 1000 bind port 53
 # directly — dotnet does not reliably honor an ambient NET_BIND_SERVICE
 # capability when allowPrivilegeEscalation is false.
@@ -229,7 +229,7 @@ podSecurityContext:
 # Container-level security context for the Technitium container.
 # Defaults satisfy the "restricted" Pod Security Standard while still
 # allowing the server to bind to privileged port 53 via NET_BIND_SERVICE.
-# Override with `{}` if your image cannot run as non-root.
+# Customize these fields for your image; set securityContext to null to omit it.
 securityContext:
   allowPrivilegeEscalation: false
   capabilities:
@@ -245,10 +245,10 @@ securityContext:
 # Example:
 # persistence:
 #   # Set to false to skip the PVC and use an emptyDir instead. Everything in
-#   # /etc/dns is lost when the pod is replaced; the admin password (from the
-#   # chart Secret) and the `bootstrap` zones come back on every start, and
-#   # external-dns rewrites its records. See README "Running without
-#   # persistence". Clustering needs persistence.
+#   # /etc/dns is lost when the pod is replaced. The chart Secret supplies the
+#   # initial admin password and bootstrap recreates the listed zones; restore
+#   # records and other required state from an external source. See
+#   # docs/configuration.md "Running without persistence". Clustering needs persistence.
 #   enabled: true
 #   size: 2Gi
 #   storageClass: ""

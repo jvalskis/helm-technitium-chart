@@ -1,18 +1,18 @@
-🚀 Technitium DNS Server has been successfully deployed!
+Technitium DNS Server has been successfully deployed!
 
 {{- if .Values.config.existingSecret }}
-1. 🔐 Administrator Secret:
+1. Administrator Secret:
    This release uses the externally managed Secret {{ .Values.config.existingSecret }}
    (key {{ include "technitium.adminPasswordKey" . }}). It must exist before
    workloads start. The chart does not own, rotate, or delete it.
 {{- else }}
-1. 🔐 Get your Admin Password:
+1. Get your Admin Password:
    Run the following command to retrieve the password for the 'admin' user:
 
    kubectl get secret --namespace {{ .Release.Namespace }} {{ include "technitium.fullname" . }}-admin -o jsonpath="{.data.password}" | base64 --decode; echo
 {{- end }}
 
-2. 🌐 Access the Web UI:
+2. Access the Web UI:
 {{- if .Values.ingress.enabled }}
    Ingress is enabled. Access the UI via the configured host(s):
 {{- range .Values.ingress.hosts }}
@@ -26,7 +26,7 @@
    kubectl port-forward --namespace {{ .Release.Namespace }} svc/{{ include "technitium.fullname" . }}-web {{ .Values.ports.webHttp | default 5380 }}:{{ .Values.ports.webHttp | default 5380 }}
 {{- end }}
 
-3. 📡 DNS Endpoint:
+3. DNS Endpoint:
 {{- if eq (.Values.service.dns.type | default "LoadBalancer") "LoadBalancer" }}
    The DNS service is type LoadBalancer. Get its external IP:
 {{- else }}
