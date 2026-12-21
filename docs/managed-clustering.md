@@ -1,8 +1,8 @@
 # Managed clustering
 
-`cluster.managed.enabled` creates one `OrderedReady` StatefulSet. Ordinal zero
+`cluster.enabled` creates one `OrderedReady` StatefulSet. Ordinal zero
 starts as primary; Technitium's saved cluster state determines the current
-primary after that. `cluster.managed.secondaries` counts additional members, so
+primary after that. `cluster.secondaries` counts additional members, so
 `0` creates one Pod. Each member has a stable name, peer Service, and retained
 PVC.
 
@@ -15,21 +15,19 @@ config:
   webServiceTlsCertificatePath: /peer-tls/server/keystore.p12
 cluster:
   enabled: true
-  autoHttps: false
   domain: cluster.example.com
-  managed:
-    enabled: true
-    initialize: false # override to true for the first install only
-    secondaries: 2
-    tls:
-      verify: true # default
-      caConfigMapName: local-pki-trust
-      caKey: ca.crt # PEM CA bundle
-      serverCertificate:
-        secretName: cluster-server-tls
-        key: keystore.p12
-        passwordSecretName: cluster-keystore-password
-        passwordKey: password
+  podNetworks: [10.244.0.0/16] # replace with your Pod CIDRs
+  initialize: false # override to true for the first install only
+  secondaries: 2
+  tls:
+    verify: true # default
+    caConfigMapName: local-pki-trust
+    caKey: ca.crt # PEM CA bundle
+    serverCertificate:
+      secretName: cluster-server-tls
+      key: keystore.p12
+      passwordSecretName: cluster-keystore-password
+      passwordKey: password
 ```
 
 The server Secret must contain PKCS#12 data, with TLS verification enabled. Its
@@ -47,7 +45,7 @@ the web UI and cluster API; ingress TLS is separate.
 
 ### Admin UI through ingress
 
-The existing `ingress` values also work in managed mode:
+Configure admin ingress through `ingress`:
 
 ```yaml
 ingress:
@@ -64,21 +62,21 @@ ingress:
 The ingress forwards HTTP to `-web`. Until a primary is identified, this
 route has no backend. For bootstrap or recovery,
 access a member's `-cluster-N-web` Service directly. A primary change may require
-logging in again. Ingress TLS configuration is unchanged.
+logging in again. Configure ingress TLS separately.
 
-`service.web` configures the admin Service in every mode.
+`service.web` configures the admin Service.
 
 ## Primary routing and peer TLS
 
 `-web` follows the primary reported by a strict majority of members, including
 the primary itself. The observer uses the admin Secret by default; configure
-`cluster.managed.roleObserver` for separate credentials and polling. Set
-`cluster.managed.roleObserver.resources` to configure the observer's requests and
+`cluster.roleObserver` for separate credentials and polling. Set
+`cluster.roleObserver.resources` to configure the observer's requests and
 limits independently from the DNS members. It does not promote or rejoin nodes.
 Routing can remain stale if the observer stops.
 
 Peer API calls verify TLS against member DNS names by default
-(`cluster.managed.tls.verify: true`). Supply a private CA through `caConfigMapName`
+(`cluster.tls.verify: true`). Supply a private CA through `caConfigMapName`
 or `caSecretName`, with `caKey`; otherwise system CAs apply. Restart the observer
 and members after CA rotation. Explicitly setting `verify: false` disables
 verification for managed API calls and joins.
@@ -89,10 +87,10 @@ unsupported. Enroll replicated zones in the cluster catalog.
 
 ## Install, expand, and update
 
-- **Install:** keep `cluster.managed.initialize: false` in saved values; pass
-  `--set cluster.managed.initialize=true` for the first install only. Upgrades
+- **Install:** keep `cluster.initialize: false` in saved values; pass
+  `--set cluster.initialize=true` for the first install only. Upgrades
   never initialize an unclustered server.
-- **Expand:** increase `cluster.managed.secondaries`. Hooks verify saved
+- **Expand:** increase `cluster.secondaries`. Hooks verify saved
   membership and join new members; scale-down, naming and domain changes are
   rejected.
 - **Upgrade:** use `helm upgrade --wait` with hooks enabled. Pod changes roll
@@ -130,7 +128,7 @@ Helm rollback does not undo promotion or persisted data changes.
    names. Never mount the same data writable in both servers.
 2. Start with `secondaries: 0`. Align the saved identity and node IP with ordinal
    zero and its `-0-web` Service; environment variables do not replace saved identity.
-3. For HTTP-only source data, temporarily enable `cluster.managed.bootstrapHttp`.
+3. For HTTP-only source data, temporarily enable `cluster.bootstrapHttp`.
    Disable it after enabling HTTPS.
 4. For a new release, use the first-install flag above. For an existing release,
    initialize through Technitium's UI, then rerun Helm.

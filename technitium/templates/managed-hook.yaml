@@ -20,9 +20,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */}}
-{{- if eq (include "technitium.managedEnabled" .) "true" -}}
+{{- if .Values.cluster.enabled -}}
 {{- $name := include "technitium.managedHookName" . -}}
-{{- $image := .Values.cluster.managed.jobImage -}}
+{{- $image := .Values.cluster.jobImage -}}
 {{- $networks := .Values.cluster.podNetworks | default list -}}
 {{- if kindIs "string" $networks -}}{{- $networks = splitList "," $networks -}}{{- end -}}
 {{- if not $networks -}}{{- fail "cluster.podNetworks is required for managed clustering" -}}{{- end -}}
@@ -126,7 +126,7 @@ spec:
             - name: CLUSTER_DOMAIN
               value: {{ .Values.cluster.domain | quote }}
             - name: SECONDARIES
-              value: {{ .Values.cluster.managed.secondaries | quote }}
+              value: {{ .Values.cluster.secondaries | quote }}
           volumeMounts:
             - name: scripts
               mountPath: /scripts
@@ -178,9 +178,9 @@ spec:
                 fieldRef:
                   fieldPath: metadata.namespace
             - name: ALLOW_INITIALIZE
-              value: {{ and .Release.IsInstall .Values.cluster.managed.initialize | quote }}
+              value: {{ and .Release.IsInstall .Values.cluster.initialize | quote }}
             - name: SECONDARIES
-              value: {{ .Values.cluster.managed.secondaries | quote }}
+              value: {{ .Values.cluster.secondaries | quote }}
             - name: CLUSTER_DOMAIN
               value: {{ required "cluster.domain is required for managed clustering" .Values.cluster.domain | quote }}
             - name: BOOTSTRAP_MEMBER_DOMAIN
@@ -201,7 +201,7 @@ spec:
             - name: POD_NETWORKS
               value: {{ $networks | join "," | nospace | quote }}
             - name: BOOTSTRAP_HTTP
-              value: {{ .Values.cluster.managed.bootstrapHttp | default false | quote }}
+              value: {{ .Values.cluster.bootstrapHttp | default false | quote }}
             - name: HTTP_PORT
               value: {{ .Values.ports.webHttp | default 5380 | quote }}
             - name: HTTPS_PORT

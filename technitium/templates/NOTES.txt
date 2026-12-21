@@ -36,68 +36,16 @@
 
 {{- if .Values.cluster.enabled }}
 
-4. 🧩 Cluster Mode (zone: {{ .Values.cluster.domain }}):
+4. Cluster ({{ .Values.cluster.domain }}):
+   {{ add 1 (int .Values.cluster.secondaries) }} StatefulSet members with retained PVCs.
+   Cluster creation requires cluster.initialize=true on the first install.
+   Upgrades verify saved membership and join new members.
 
-   {{ if eq (include "technitium.managedEnabled" .) "true" }}Ordinal 0's{{ else }}This node's{{ end }} web ClusterIP:
-   kubectl get svc --namespace {{ .Release.Namespace }} {{ if eq (include "technitium.managedEnabled" .) "true" }}{{ include "technitium.managedMemberName" . }}-0-web{{ else }}{{ include "technitium.fullname" . }}-web{{ end }} -o jsonpath='{.spec.clusterIP}'; echo
+   Coordinator logs:
+   kubectl logs --namespace {{ .Release.Namespace }} job/{{ include "technitium.managedHookName" . }}-cluster -f
 
-   List all sibling cluster members in the namespace:
-     kubectl get svc --namespace {{ .Release.Namespace }} -l technitium.io/cluster-domain={{ .Values.cluster.domain | replace "." "-" | trunc 63 | trimSuffix "-" }}
-{{- if ne (include "technitium.persistenceEnabled" .) "true" }}
-
-   ⚠️  persistence.enabled is false: this node loses its cluster membership
-   whenever the pod is replaced and must be joined again. Clustering needs
-   persistence; see README "Running without persistence".
-{{- end }}
-
-{{- if eq (include "technitium.managedEnabled" .) "true" }}
-
-   Managed members: {{ add 1 (int .Values.cluster.managed.secondaries) }} StatefulSet pods.
-   Cluster creation requires cluster.managed.initialize=true on a fresh install.
-   Upgrades never initialize an unclustered member; inspect/recover it explicitly.
-   Saved Technitium roles govern subsequent runs.
-   The post-install/post-upgrade coordinator runs after TCP readiness:
-     kubectl logs --namespace {{ .Release.Namespace }} job/{{ include "technitium.managedHookName" . }}-cluster -f
-
-   The admin and DNS update Service is {{ include "technitium.fullname" . }}-web.
-   The primary observer routes it after verifying Technitium membership.
-   Verify membership, required zones, UDP/TCP answers and replication before
-   sending clients to the shared cluster DNS Service. See
-   https://github.com/Bugs5382/helm-technitium-chart/blob/main/docs/managed-clustering.md
-{{- else if .Values.cluster.autoJoin }}
-
-   The post-install Job `{{ include "technitium.fullname" . }}-cluster-join` will run the API
-   call to {{ if .Values.cluster.primaryReleaseName }}join the cluster as a secondary{{ else }}initialize the cluster{{ end }}.
-   Watch it with:
-     kubectl logs --namespace {{ .Release.Namespace }} job/{{ include "technitium.fullname" . }}-cluster-join -f
-
-   Each node is registered at its web ClusterIP, which survives pod restarts.
-{{- if not .Values.cluster.primaryReleaseName }}
-   The primary allows zone transfers and NOTIFY from: {{ .Values.cluster.podNetworks | default list | toString }}
-{{- end }}
-
-{{- else }}
-{{- if .Values.cluster.primaryReleaseName }}
-
-   👉 This release is the SECONDARY. Primary release: {{ .Values.cluster.primaryReleaseName }}
-   Primary web ClusterIP (paste into the wizard's IP field):
-     kubectl get svc --namespace {{ .Release.Namespace }} {{ .Values.cluster.primaryReleaseName }}-{{ default .Chart.Name .Values.nameOverride }}-web -o jsonpath='{.spec.clusterIP}'; echo
-
-   Join steps:
-     a. Log into THIS node's web UI (see #2 above).
-     b. Administration → Cluster → Join Cluster.
-     c. Enter https://<primary-clusterip>:{{ .Values.ports.webHttps | default 53443 }}/ as the Primary URL,
-        the Primary ClusterIP, and the primary's admin password.
-{{- else }}
-
-   👉 This release is the PRIMARY. Initialize the cluster from its web UI:
-     a. Log into the web UI (see #2 above).
-     b. Administration → Cluster → Initialize New Cluster.
-     c. Cluster domain: {{ .Values.cluster.domain }}
-     d. Node IP: this node's web ClusterIP (see command above).
-     e. Settings: add your pod CIDR to Zone Transfer Allowed Networks and
-        Notify Allowed Networks, or the catalog zone will not sync.
-     f. On each secondary release, follow the Join Cluster steps printed in its own NOTES.
-{{- end }}
-{{- end }}
+   Admin access and DNS updates: {{ include "technitium.fullname" . }}-web (observed primary).
+   DNS queries: {{ include "technitium.fullname" . }}-dns (all ready members).
+   Verify membership, zone replication and UDP/TCP answers before client cutover.
+   https://github.com/jvalskis/helm-technitium-chart/blob/main/docs/managed-clustering.md
 {{- end }}

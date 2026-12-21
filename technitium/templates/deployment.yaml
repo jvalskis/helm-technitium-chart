@@ -35,8 +35,8 @@ spec:
   # strategy at render time rather than letting it deploy and hang. Managed
   # cluster mode uses a StatefulSet and does not render this Deployment.
   {{- $strategyType := (.Values.updateStrategy | default dict).type | default "Recreate" }}
-  {{- if and (ne $strategyType "Recreate") (ne (include "technitium.managedEnabled" .) "true") }}
-  {{- fail (printf "updateStrategy.type must be \"Recreate\" (got %q): Technitium uses a single ReadWriteOnce PVC, so a RollingUpdate deadlocks. For multi-node high availability, use managed clustering or separate releases." $strategyType) }}
+  {{- if and (ne $strategyType "Recreate") (not .Values.cluster.enabled) }}
+  {{- fail (printf "updateStrategy.type must be \"Recreate\" (got %q): Technitium uses a single ReadWriteOnce PVC, so a RollingUpdate deadlocks. For multi-node high availability, enable clustering." $strategyType) }}
   {{- end }}
   strategy:
     type: Recreate
@@ -48,8 +48,6 @@ spec:
       labels:
         {{- include "technitium.selectorLabels" . | nindent 8 }}
         {{- with include "technitium.clusterLabels" . | trim }}
-        # Lets cluster.frontService select every node (issue #3). Not part
-        # of the Deployment selector, which stays unchanged.
         {{- . | nindent 8 }}
         {{- end }}
       {{- if eq (include "technitium.bootstrapEnabled" .) "true" }}
@@ -97,7 +95,7 @@ spec:
             - containerPort: {{ .Values.ports.webHttp | default 5380 }}
               name: web-ui-http
               protocol: TCP
-            {{- if eq (include "technitium.httpsEnabled" .) "true" }}
+            {{- if .Values.config.webServiceEnableHttps }}
             - containerPort: {{ .Values.ports.webHttps | default 53443 }}
               name: web-ui-https
               protocol: TCP
@@ -175,7 +173,7 @@ spec:
             {{- end }}
             - name: DNS_SERVER_WEB_SERVICE_HTTP_PORT
               value: {{ .Values.ports.webHttp | default 5380 | quote }}
-            {{- if eq (include "technitium.httpsEnabled" .) "true" }}
+            {{- if .Values.config.webServiceEnableHttps }}
             - name: DNS_SERVER_WEB_SERVICE_HTTPS_PORT
               value: {{ .Values.ports.webHttps | default 53443 | quote }}
             - name: DNS_SERVER_WEB_SERVICE_ENABLE_HTTPS
@@ -183,7 +181,7 @@ spec:
             - name: DNS_SERVER_WEB_SERVICE_TLS_CERTIFICATE_PATH
               value: {{ .Values.config.webServiceTlsCertificatePath | quote }}
             {{- end }}
-            {{- if eq (include "technitium.selfSignedCertEnabled" .) "true" }}
+            {{- if .Values.config.webServiceUseSelfSignedCert }}
             - name: DNS_SERVER_WEB_SERVICE_USE_SELF_SIGNED_CERT
               value: "true"
             {{- end }}
@@ -276,12 +274,6 @@ spec:
                 secretKeyRef:
                   name: {{ include "technitium.adminSecretName" . }}
                   key: {{ include "technitium.adminPasswordKey" . | quote }}
-            {{- if .Values.cluster.enabled }}
-            - name: CATALOG
-              value: "cluster-catalog.{{ .Values.cluster.domain }}"
-            - name: WAIT_FOR_CLUSTER
-              value: "true"
-            {{- end }}
           volumeMounts:
             - name: bootstrap
               mountPath: /bootstrap
@@ -309,6 +301,6 @@ spec:
           emptyDir: {}
 {{- end -}}
 {{- include "technitium.managedValidate" . -}}
-{{- if ne (include "technitium.managedEnabled" .) "true" -}}
+{{- if not .Values.cluster.enabled -}}
 {{ include "technitium.primaryDeployment" . }}
 {{- end -}}

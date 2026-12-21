@@ -39,7 +39,7 @@ spec:
   type: {{ .Values.service.web.type | default "ClusterIP" }}
   selector:
     {{- include "technitium.selectorLabels" . | nindent 4 }}
-    {{- if eq (include "technitium.managedEnabled" .) "true" }}
+    {{- if .Values.cluster.enabled }}
     app.kubernetes.io/component: cluster-member
     technitium.io/cluster-role: primary
     {{- end }}
@@ -48,7 +48,7 @@ spec:
       port: {{ .Values.ports.webHttp | default 5380 }}
       targetPort: web-ui-http
       protocol: TCP
-    {{- if or (eq (include "technitium.managedEnabled" .) "true") (eq (include "technitium.httpsEnabled" .) "true") }}
+    {{- if .Values.config.webServiceEnableHttps }}
     - name: web-ui-https
       port: {{ .Values.ports.webHttps | default 53443 }}
       targetPort: web-ui-https
@@ -67,9 +67,7 @@ spec:
       protocol: TCP
     {{- end }}
     {{- if .Values.cluster.enabled }}
-    # Independent-release mode registers this Service's ClusterIP as its node
-    # address. Managed mode registers each member's dedicated -web Service.
-    # Replies to peers leave from pod IPs allowed by cluster.podNetworks.
+    # DNS UPDATE requests must reach the observed primary.
     - name: dns-udp
       port: 53
       targetPort: dns-udp
@@ -101,7 +99,7 @@ spec:
   {{- end }}
   selector:
     {{- include "technitium.selectorLabels" . | nindent 4 }}
-    {{- if eq (include "technitium.managedEnabled" .) "true" }}
+    {{- if .Values.cluster.enabled }}
     app.kubernetes.io/component: cluster-member
     {{- end }}
   ports:
@@ -143,44 +141,3 @@ spec:
       targetPort: dhcp
       protocol: UDP
     {{- end }}
-{{- /*
-  Shared DNS front for a Technitium cluster (issue #3), rendered by the
-  primary release only. It selects the pods of every release in this
-  namespace with the same cluster.domain, so clients keep one address when a
-  node is down; the cluster keeps the nodes' data in sync.
-*/}}
-{{- $front := .Values.cluster.frontService | default dict }}
-{{- if and .Values.cluster.enabled $front.enabled (eq (.Values.cluster.primaryReleaseName | toString) "") }}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ include "technitium.fullname" . }}-cluster-dns
-  labels:
-    {{- include "technitium.labels" . | nindent 4 }}
-    app.kubernetes.io/component: cluster-dns
-    {{- with include "technitium.serviceExtraLabels" (dict "root" . "labels" $front.labels) | trim }}
-    {{- . | nindent 4 }}
-    {{- end }}
-  {{- with $front.annotations }}
-  annotations:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-spec:
-  type: {{ $front.type | default "LoadBalancer" }}
-  {{- if $front.externalTrafficPolicy }}
-  externalTrafficPolicy: {{ $front.externalTrafficPolicy }}
-  {{- end }}
-  selector:
-    app.kubernetes.io/name: {{ include "technitium.name" . }}
-    technitium.io/cluster-domain: {{ .Values.cluster.domain | replace "." "-" | trunc 63 | trimSuffix "-" | quote }}
-  ports:
-    - name: dns-udp
-      port: 53
-      targetPort: dns-udp
-      protocol: UDP
-    - name: dns-tcp
-      port: 53
-      targetPort: dns-tcp
-      protocol: TCP
-{{- end }}

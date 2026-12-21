@@ -30,15 +30,13 @@ tests:
     template: statefulset-managed.yaml
     set: &certificate
       cluster.enabled: true
-      cluster.managed.enabled: true
       cluster.domain: cluster.example.test
       cluster.podNetworks: [10.244.0.0/16]
-      cluster.autoHttps: false
       config.webServiceEnableHttps: true
       config.webServiceUseSelfSignedCert: false
       config.webServiceTlsCertificatePath: /etc/technitium-tls/https/server.pfx
-      cluster.managed.tls.serverCertificate.secretName: cluster-server-tls
-      cluster.managed.tls.serverCertificate.key: keystore.p12
+      cluster.tls.serverCertificate.secretName: cluster-server-tls
+      cluster.tls.serverCertificate.key: keystore.p12
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env

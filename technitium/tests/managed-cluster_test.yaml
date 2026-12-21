@@ -23,7 +23,6 @@ templates:
   - deployment.yaml
   - pvc.yaml
   - statefulset-managed.yaml
-  - job-cluster.yaml
 values:
   - ../ci/cluster-managed.yaml
 release:
@@ -76,41 +75,11 @@ tests:
   - it: keeps ordinal zero when secondary count is zero
     template: statefulset-managed.yaml
     set:
-      cluster.managed.secondaries: 0
+      cluster.secondaries: 0
     asserts:
       - equal:
           path: spec.replicas
           value: 1
-
-  - it: leaves the independent release hook absent in managed mode
-    template: job-cluster.yaml
-    asserts:
-      - hasDocuments:
-          count: 0
-
-  - it: rejects independent-secondary and managed mode together
-    template: deployment.yaml
-    set:
-      cluster.primaryReleaseName: other
-    asserts:
-      - failedTemplate:
-          errorMessage: cluster.primaryReleaseName is incompatible with cluster.managed.enabled
-
-  - it: requires cluster mode
-    template: deployment.yaml
-    set:
-      cluster.enabled: false
-    asserts:
-      - failedTemplate:
-          errorMessage: cluster.enabled must be true when cluster.managed.enabled is true
-
-  - it: requires native auto-join hooks
-    template: deployment.yaml
-    set:
-      cluster.autoJoin: false
-    asserts:
-      - failedTemplate:
-          errorMessage: cluster.autoJoin must be true when cluster.managed.enabled is true
 
   - it: rejects ephemeral storage
     template: deployment.yaml
@@ -118,7 +87,7 @@ tests:
       persistence.enabled: false
     asserts:
       - failedTemplate:
-          errorMessage: cluster.managed requires persistence.enabled=true
+          errorMessage: cluster requires persistence.enabled=true
 
   - it: rejects a single existing claim for the entire StatefulSet
     template: deployment.yaml
@@ -126,23 +95,23 @@ tests:
       persistence.existingClaim: legacy-pvc
     asserts:
       - failedTemplate:
-          errorMessage: cluster.managed cannot use persistence.existingClaim; each StatefulSet member needs its own claim
+          errorMessage: cluster cannot use persistence.existingClaim; each StatefulSet member needs its own claim
 
   - it: rejects fractional and excessive counts
     template: deployment.yaml
     set:
-      cluster.managed.secondaries: 2.5
+      cluster.secondaries: 2.5
     asserts:
       - failedTemplate:
-          errorMessage: cluster.managed.secondaries must be an integer from 0 to 9
+          errorMessage: cluster.secondaries must be an integer from 0 to 9
 
   - it: rejects more than nine secondaries
     template: deployment.yaml
     set:
-      cluster.managed.secondaries: 10
+      cluster.secondaries: 10
     asserts:
       - failedTemplate:
-          errorMessage: cluster.managed.secondaries must be an integer from 0 to 9
+          errorMessage: cluster.secondaries must be an integer from 0 to 9
 
   - it: rejects static zone bootstrap after promotion could change roles
     template: deployment.yaml
@@ -157,25 +126,17 @@ tests:
   - it: rejects an ambiguous HTTP override
     template: deployment.yaml
     set:
-      cluster.managed.bootstrapHttp: "yes"
+      cluster.bootstrapHttp: "yes"
     asserts:
       - failedTemplate:
-          errorMessage: cluster.managed.bootstrapHttp must be a boolean
-
-  - it: rejects the removed manual primary target
-    template: deployment.yaml
-    set:
-      cluster.managed.updateTargetOrdinal: 3
-    asserts:
-      - failedTemplate:
-          errorMessage: cluster.managed.updateTargetOrdinal was removed; the primary observer now selects the primary Service endpoint
+          errorMessage: cluster.bootstrapHttp must be a boolean
 
   - it: refuses to disable managed mode even if the requested name changes
     template: deployment.yaml
     release:
       upgrade: true
     set:
-      cluster.managed.enabled: false
+      cluster.enabled: false
       fullnameOverride: changed-name
     kubernetesProvider:
       scheme:
@@ -196,3 +157,29 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: managed clustering cannot be disabled while its StatefulSet exists; migrate members deliberately first
+
+  - it: renders a standalone Deployment when clustering is disabled
+    template: deployment.yaml
+    set:
+      cluster.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Deployment
+
+  - it: omits the StatefulSet when clustering is disabled
+    template: statefulset-managed.yaml
+    set:
+      cluster.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: requires native HTTPS for cluster members
+    template: deployment.yaml
+    set:
+      config.webServiceEnableHttps: false
+    asserts:
+      - failedTemplate:
+          errorMessage: clustering requires config.webServiceEnableHttps=true

@@ -204,7 +204,6 @@ tests:
     template: service.yaml
     documentIndex: 0
     set:
-      cluster.managed.enabled: false
       cluster.enabled: false
     asserts:
       - equal:
@@ -215,23 +214,3 @@ tests:
           value: web
       - notExists:
           path: spec.selector["technitium.io/cluster-role"]
-
-  - it: preserves the independent-member web Service
-    template: service.yaml
-    documentIndex: 0
-    set:
-      cluster.managed.enabled: false
-      cluster.primaryReleaseName: primary
-    asserts:
-      - equal:
-          path: metadata.name
-          value: dns-technitium-web
-      - notExists:
-          path: spec.selector["technitium.io/cluster-role"]
-      - contains:
-          path: spec.ports
-          content:
-            name: dns-tcp
-            port: 53
-            targetPort: dns-tcp
-            protocol: TCP

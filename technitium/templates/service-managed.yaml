@@ -20,7 +20,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */}}
-{{- if eq (include "technitium.managedEnabled" .) "true" -}}
+{{- if .Values.cluster.enabled -}}
 {{- $base := include "technitium.managedMemberName" . -}}
 apiVersion: v1
 kind: Service
@@ -38,7 +38,7 @@ spec:
       port: {{ .Values.ports.webHttps | default 53443 }}
       targetPort: web-ui-https
       protocol: TCP
-{{- range $i := until (int (add 1 (int .Values.cluster.managed.secondaries))) }}
+{{- range $i := until (int (add 1 (int .Values.cluster.secondaries))) }}
 ---
 apiVersion: v1
 kind: Service

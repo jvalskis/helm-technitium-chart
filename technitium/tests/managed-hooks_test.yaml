@@ -57,7 +57,7 @@ tests:
   - it: does not permit initialization by default
     documentIndex: 5
     set:
-      cluster.managed.initialize: false
+      cluster.initialize: false
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -87,10 +87,46 @@ tests:
   - it: permits explicit HTTP access to a legacy bootstrap member
     documentIndex: 5
     set:
-      cluster.managed.bootstrapHttp: true
+      cluster.bootstrapHttp: true
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: BOOTSTRAP_HTTP
             value: "true"
+
+  - it: keeps coordinator scheduling and DNS independent of member settings
+    documentIndex: 5
+    set:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/component: cluster-member
+      automountServiceAccountToken: true
+      enableServiceLinks: true
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: [127.0.0.1]
+    asserts:
+      - notExists:
+          path: spec.template.spec.affinity
+      - notExists:
+          path: spec.template.spec.dnsPolicy
+      - notExists:
+          path: spec.template.spec.dnsConfig
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
+  - it: omits cluster hooks for standalone installations
+    set:
+      cluster.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

@@ -94,7 +94,7 @@ image:
 # Deployment RollingUpdate, the new Pod may start before the old Pod releases
 # that claim, leaving the rollout stuck. Recreate stops the old Pod first.
 #
-# For high availability, use independent releases or managed clustering (see
+# For high availability, enable clustering (see
 # `cluster` below). Each managed member has its own claim. Its StatefulSet
 # uses RollingUpdate to restart members one at a time, highest ordinal first.
 # updateStrategy below applies only to the standalone Deployment.
@@ -138,7 +138,7 @@ serviceAccount:
   name: ""
 
 ingress:
-  # Managed mode routes to the observed primary; other modes use the web Service.
+  # Routes to the observed primary when clustering is enabled.
   enabled: false
   # IngressClass name for the ingress resource (e.g. "nginx", "traefik").
   className: ""
@@ -195,19 +195,18 @@ service:
 #     memory: 512Mi
 resources: {}
 
-# Optional native pod settings for the Technitium Deployment only. Null or
+# Optional native pod settings for Technitium DNS members. Null or
 # empty values leave these fields unset so Kubernetes uses its defaults.
-# The cluster init/join Job keeps its own ServiceAccount and DNS settings.
+# Cluster hooks and the observer use their own ServiceAccount and DNS settings.
 automountServiceAccountToken: null
 enableServiceLinks: null
 dnsPolicy: null
 dnsConfig: {}
 
-# Native Kubernetes affinity rules for the Technitium Deployment pod.
+# Native Kubernetes affinity rules for Technitium DNS members.
 # Supports nodeAffinity, podAffinity, and podAntiAffinity. Values are evaluated
 # as Helm templates in the release context. Empty means no affinity rules.
-# Does not apply to the cluster init/join hook Job. See README "Spread cluster
-# nodes across Kubernetes nodes" for required and preferred anti-affinity.
+# Does not apply to cluster hooks or the observer. See README for anti-affinity examples.
 affinity: {}
 
 # Pod-level security context. Defaults satisfy the Kubernetes
@@ -264,8 +263,8 @@ persistence: {}
 
 # Zones created on every pod start if they are missing (issue #43). Existing
 # zones are left alone, so this is safe with or without persistence. Runs in
-# a small `bootstrap` sidecar; on a cluster it runs on the primary only and
-# the zones join the cluster catalog.
+# a small `bootstrap` sidecar on standalone servers. Clustered zones are
+# enrolled in the catalog through Technitium after initialization.
 bootstrap:
   enabled: true
   # Forward zones: a name, or {name, type} (type defaults to Primary).
@@ -291,151 +290,68 @@ bootstrap:
       cpu: 100m
       memory: 32Mi
 
-# Technitium clustering. Lets two or more independent Helm releases (typically
-# in the same namespace) participate in a single Technitium cluster managed
-# from one admin web console. See README.md "Clustering" for the full workflow.
-#
-# In independent-release mode, each release is one node registered at its
-# `-web` Service ClusterIP. Managed mode places all members in one StatefulSet,
-# with per-member web Services and retained claims. Clustering needs persistence.
+# One StatefulSet with stable peer Services and retained per-member claims.
+# See docs/managed-clustering.md for TLS, lifecycle and storage requirements.
 cluster:
-  # Toggle clustering mode for this release.
   enabled: false
-
-  # Opt-in native members in one StatefulSet. `secondaries` counts extra nodes,
-  # not total nodes. See docs/managed-clustering.md before enabling on an existing release.
-  managed:
-    enabled: false
-    # Explicitly permit cluster creation on a fresh Helm install only. Ignored
-    # on upgrades; an unclustered existing member requires operator recovery.
-    initialize: false
-    secondaries: 0
-    # Explicit migration-only HTTP access to ordinal zero. No automatic HTTPS downgrade.
-    bootstrapHttp: false
-    # Validate managed API certificates against each member's cluster DNS name.
-    # Set verify=false explicitly for an untrusted self-signed test installation.
-    tls:
-      verify: true
-      # Optional PEM CA bundle from an existing Secret OR ConfigMap (not both).
-      # No private key needed; caKey selects the data entry in either resource.
-      # Mounted by the hooks, observer, and managed servers (for verified joins).
-      caSecretName: ""
-      caConfigMapName: ""
-      caKey: ca.crt
-      # Existing PKCS#12 server certificate; mounted only in managed members.
-      # Requires autoHttps=false and config.webServiceEnableHttps=true.
-      # The selected key is mounted at config.webServiceTlsCertificatePath.
-      # Set that path explicitly, e.g. /peer-tls/server/keystore.p12. The chart
-      # mounts its grandparent directory without subPath for renewal detection.
-      serverCertificate:
-        secretName: ""
-        key: keystore.p12
-        # Optional for an unencrypted PKCS#12 file. Keep this password stable
-        # during renewal; Technitium persists it in its web-service settings.
-        passwordSecretName: ""
-        passwordKey: password
-    # The primary observer polls Technitium and owns the -web Service route.
-    # A dedicated read-only cluster-state credential is recommended. Empty
-    # secretName/passwordKey reuse the chart administrator Secret and key.
-    roleObserver:
-      pollSeconds: 10
-      secretName: ""
-      passwordKey: ""
-      username: ""
-      # API token valid on all members, with Administration View permission.
-      # Replaces password login (including for 2FA users); requires secretName.
-      tokenKey: ""
-      # Resource requests and limits for the primary observer container.
-      resources:
-        requests:
-          cpu: 10m
-          memory: 32Mi
-        limits:
-          cpu: 100m
-          memory: 128Mi
-    # Python image for the cluster hooks and primary observer.
-    jobImage:
-      repository: python
-      tag: 3.12-alpine
-      pullPolicy: IfNotPresent
-
-  # Shared cluster zone name. Must be identical on every node in the cluster.
-  # The first node to be initialized will host this zone; secondaries discover
-  # peers through its A/AAAA/TLSA records. Example: "ns.example.local".
+  # Cluster DNS zone; member identities are <StatefulSet>-<ordinal>.<domain>.
   domain: ""
-
-  # When this release is the *secondary*, set this to the Helm release name of
-  # the primary node living in the same namespace. NOTES.txt will then print
-  # the primary's in-cluster web URL and ClusterIP lookup command so you can
-  # paste them into the "Join Cluster" wizard. Leave empty on the primary.
-  primaryReleaseName: ""
-
-  # For a secondary with autoJoin, optionally identify the primary's external
-  # administrator Secret and key. Required when the primary uses an external
-  # Secret.
-  primaryAdminSecretName: ""
-  # Password key in the primary administrator Secret.
-  primaryAdminPasswordKey: password
-
-  # Forces HTTPS with a generated self-signed certificate. For a PKI-issued
-  # server certificate, set false and configure config.webServiceEnableHttps,
-  # config.webServiceUseSelfSignedCert, and config.webServiceTlsCertificatePath.
-  # Cluster members must serve TLS directly for Technitium's DANE validation.
-  autoHttps: true
-
-  # Automate cluster init/join via Technitium's HTTP admin API after install.
-  # - Primary release (cluster.primaryReleaseName is empty): runs a post-install
-  #   Job that calls /api/admin/cluster/init with the cluster domain and this
-  #   release's web ClusterIP.
-  # - Secondary release (cluster.primaryReleaseName is set): runs a post-install
-  #   Job that calls /api/admin/cluster/initJoin against this node, pointing at
-  #   the primary's URL/ClusterIP and using the primary's admin password (read
-  #   from cluster.primaryAdminSecretName (`<primaryReleaseName>-technitium-
-  #   admin` by default) — that release must be installed first).
-  # Both Jobs are idempotent: they check /api/admin/cluster/state first and
-  # exit cleanly if the node is already clustered.
-  autoJoin: true
-
-  # Technitium admin username. This is the matching username for the password
-  # in the configured Secret (Technitium's default is "admin").
-  adminUsername: "admin"
-
-  # Optional 6-digit TOTP code for cluster joins and managed-hook login.
-  # Use an automation account for repeated upgrades; a saved TOTP code expires.
-  # Leave empty unless you've enabled 2FA on the primary's admin account.
-  primaryNodeTotp: ""
-
-  # REQUIRED on the primary when autoJoin is on: the pod CIDR(s) of this
-  # Kubernetes cluster, as a list or a comma-separated string. Nodes are
-  # registered at their ClusterIPs, but zone transfers and NOTIFY between
-  # them leave from pod IPs, so the primary sets Technitium's cluster-wide
-  # zoneTransferAllowedNetworks and notifyAllowedNetworks to these networks
-  # (the chart manages both settings). Find yours with, for example,
-  # `kubectl get nodes -o jsonpath='{.items[*].spec.podCIDR}'` or your CNI
-  # config (Cilium: cluster-pool-ipv4-cidr). Any pod in these networks can
-  # then transfer every zone without TSIG; see README "NetworkPolicy".
-  # Example:
-  #   podNetworks:
-  #     - 10.244.0.0/16
+  # Pod CIDRs permitted for zone transfers and NOTIFY; list or comma-separated string.
+  # Traffic initiated by members leaves from Pod IPs, not their peer Service IPs.
   podNetworks: []
-
-  # Optional shared DNS Service in front of every node of the cluster, so
-  # clients keep one address when a node goes down. Rendered by the primary
-  # release only; it selects the pods of every release in this namespace
-  # that carries the same cluster.domain.
-  frontService:
-    enabled: false
-    type: LoadBalancer
-    labels: {}
-    annotations: {}
-    # Set to "Local" to preserve client source IPs.
-    externalTrafficPolicy: ""
-
-  # Container image used by the post-install Job that calls the cluster API.
-  # Must include `curl` and run as a non-root user. `curlimages/curl` ships
-  # with curl preinstalled and runs as uid 100, which avoids any apk install
-  # step and is compatible with the "restricted" Pod Security Standard.
+  # Username matching the configured administrator Secret.
+  adminUsername: admin
+  # Optional short-lived TOTP for hook login and joins; prefer an automation account.
+  primaryNodeTotp: ""
+  # Explicitly permit cluster creation on a fresh Helm install only. Ignored
+  # on upgrades; an unclustered existing member requires operator recovery.
+  initialize: false
+  secondaries: 0
+  # Explicit migration-only HTTP access to ordinal zero. No automatic HTTPS downgrade.
+  bootstrapHttp: false
+  # Validate managed API certificates against each member's cluster DNS name.
+  # Set verify=false explicitly for an untrusted self-signed test installation.
+  tls:
+    verify: true
+    # Optional PEM CA bundle from an existing Secret OR ConfigMap (not both).
+    # No private key needed; caKey selects the data entry in either resource.
+    # Mounted by the hooks, observer, and managed servers (for verified joins).
+    caSecretName: ""
+    caConfigMapName: ""
+    caKey: ca.crt
+    # Existing PKCS#12 server certificate; mounted only in managed members.
+    # Requires config.webServiceEnableHttps=true and webServiceUseSelfSignedCert=false.
+    # The selected key is mounted at config.webServiceTlsCertificatePath.
+    # Set that path explicitly, e.g. /peer-tls/server/keystore.p12. The chart
+    # mounts its grandparent directory without subPath for renewal detection.
+    serverCertificate:
+      secretName: ""
+      key: keystore.p12
+      # Optional for an unencrypted PKCS#12 file. Keep this password stable
+      # during renewal; Technitium persists it in its web-service settings.
+      passwordSecretName: ""
+      passwordKey: password
+  # The primary observer polls Technitium and owns the -web Service route.
+  # A dedicated read-only cluster-state credential is recommended. Empty
+  # secretName/passwordKey reuse the chart administrator Secret and key.
+  roleObserver:
+    pollSeconds: 10
+    secretName: ""
+    passwordKey: ""
+    username: ""
+    # API token valid on all members, with Administration View permission.
+    # Replaces password login (including for 2FA users); requires secretName.
+    tokenKey: ""
+    # Resource requests and limits for the primary observer container.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi
+  # Python image for the cluster hooks and primary observer.
   jobImage:
-    repository: curlimages/curl
-    tag: "8.10.1"
+    repository: python
+    tag: 3.12-alpine
     pullPolicy: IfNotPresent

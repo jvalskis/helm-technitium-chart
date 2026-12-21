@@ -62,7 +62,7 @@ tests:
   - it: preserves other defaults when only the CPU request is overridden
     documentIndex: 4
     set:
-      cluster.managed.roleObserver.resources.requests.cpu: 30m
+      cluster.roleObserver.resources.requests.cpu: 30m
     asserts:
       - equal:
           path: spec.template.spec.containers[0].resources
@@ -77,7 +77,7 @@ tests:
   - it: accepts custom observer requests and limits
     documentIndex: 4
     set:
-      cluster.managed.roleObserver.resources:
+      cluster.roleObserver.resources:
         requests:
           cpu: 25m
           memory: 64Mi
@@ -98,7 +98,7 @@ tests:
   - it: allows observer resources to be omitted explicitly
     documentIndex: 4
     set:
-      cluster.managed.roleObserver.resources: null
+      cluster.roleObserver.resources: null
     asserts:
       - notExists:
           path: spec.template.spec.containers[0].resources
@@ -124,9 +124,9 @@ tests:
   - it: accepts a dedicated observer credential
     documentIndex: 4
     set:
-      cluster.managed.roleObserver.secretName: observer-secret
-      cluster.managed.roleObserver.passwordKey: observer-password
-      cluster.managed.roleObserver.username: observer
+      cluster.roleObserver.secretName: observer-secret
+      cluster.roleObserver.passwordKey: observer-password
+      cluster.roleObserver.username: observer
     asserts:
       - equal:
           path: spec.template.spec.volumes[?(@.name == 'credentials')].secret.secretName
@@ -139,21 +139,21 @@ tests:
 
   - it: rejects a poll interval below five seconds
     set:
-      cluster.managed.roleObserver.pollSeconds: 3
+      cluster.roleObserver.pollSeconds: 3
     asserts:
       - failedTemplate:
-          errorMessage: cluster.managed.roleObserver.pollSeconds must be an integer from 5 to 300
+          errorMessage: cluster.roleObserver.pollSeconds must be an integer from 5 to 300
 
   - it: rejects a zero poll interval
     set:
-      cluster.managed.roleObserver.pollSeconds: 0
+      cluster.roleObserver.pollSeconds: 0
     asserts:
       - failedTemplate:
-          errorMessage: cluster.managed.roleObserver.pollSeconds must be an integer from 5 to 300
+          errorMessage: cluster.roleObserver.pollSeconds must be an integer from 5 to 300
 
   - it: creates no controller outside managed mode
     set:
-      cluster.managed.enabled: false
+      cluster.enabled: false
     asserts:
       - hasDocuments:
           count: 0
@@ -172,8 +172,8 @@ tests:
   - it: mounts a dedicated API token without password login
     documentIndex: 4
     set:
-      cluster.managed.roleObserver.secretName: observer-token
-      cluster.managed.roleObserver.tokenKey: api-token
+      cluster.roleObserver.secretName: observer-token
+      cluster.roleObserver.tokenKey: api-token
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -191,7 +191,7 @@ tests:
 
   - it: requires an explicit Secret when token authentication is selected
     set:
-      cluster.managed.roleObserver.tokenKey: api-token
+      cluster.roleObserver.tokenKey: api-token
     asserts:
       - failedTemplate:
-          errorMessage: cluster.managed.roleObserver.tokenKey requires roleObserver.secretName
+          errorMessage: cluster.roleObserver.tokenKey requires roleObserver.secretName

@@ -20,8 +20,8 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */}}
-{{- if eq (include "technitium.managedEnabled" .) "true" -}}
-{{- $tls := .Values.cluster.managed.tls | default dict -}}
+{{- if .Values.cluster.enabled -}}
+{{- $tls := .Values.cluster.tls | default dict -}}
 {{- $cert := $tls.serverCertificate | default dict -}}
 {{- $certMount := "" -}}
 {{- if $cert.secretName -}}{{- $certMount = include "technitium.managedServerCertificateMount" . -}}{{- end -}}
@@ -76,7 +76,7 @@ metadata:
   labels:
     {{- include "technitium.labels" . | nindent 4 }}
 spec:
-  replicas: {{ add 1 (int .Values.cluster.managed.secondaries) }}
+  replicas: {{ add 1 (int .Values.cluster.secondaries) }}
   serviceName: {{ include "technitium.managedMemberName" . }}-headless
   podManagementPolicy: OrderedReady
   updateStrategy:

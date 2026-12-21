@@ -7,25 +7,21 @@
 To install the chart with the release name `technitium` from the Helm repository on GitHub Pages:
 
 ```bash
-kubectl create namespace technitium
-
-helm repo add technitium https://bugs5382.github.io/helm-technitium-chart
-helm install technitium technitium/technitium \
+helm install technitium ./technitium \
   --set config.dnsDomain="dns-server" \
-  --set persistence.storageClass="longhorn-static" \
-  --namespace technitium
+  --namespace technitium --create-namespace
 ```
 
-Or straight from the OCI registry on ghcr.io:
+Published chart releases use the repository's GitHub Pages and OCI endpoints:
 
 ```bash
-helm install technitium oci://ghcr.io/bugs5382/charts/technitium --version <version> \
-  --set config.dnsDomain="dns-server" \
-  --set persistence.storageClass="longhorn-static" \
-  --namespace technitium
-```
+helm repo add technitium https://jvalskis.github.io/helm-technitium-chart
+helm install technitium technitium/technitium --namespace technitium --create-namespace
 
-Each published release ships the same chart to both.
+# Or install a published version directly from OCI:
+helm install technitium oci://ghcr.io/jvalskis/charts/technitium --version <version> \
+  --namespace technitium --create-namespace
+```
 
 ## ⚙️ Configuration
 
@@ -45,7 +41,7 @@ The following table lists the configurable parameters of the Technitium chart an
 | config.existingSecret | Use a pre-created administrator Secret and skip generating one. | `""` | No |
 | config.passwordKey | Password key in `config.existingSecret`. | `password` | No |
 | config.webServiceLocalAddresses | Comma-separated bind addresses for the web UI. | `""` | No |
-| config.webServiceEnableHttps | Enables HTTPS for the management UI. | `false` | No |
+| config.webServiceEnableHttps | Enables HTTPS for the web UI and cluster API. | `false` | If `cluster.enabled` |
 | config.webServiceUseSelfSignedCert | Generates a self-signed cert for the UI when HTTPS is enabled. | `false` | No |
 | config.webServiceTlsCertificatePath | Web/API PKCS#12 certificate path. With a managed server Secret, set a dedicated nested path such as `/peer-tls/server/keystore.p12`; the chart mounts the Secret at that path. | `/etc/dns/tls/cert.pfx` | No |
 | config.webServiceTlsCertificatePassword | Password for the `.pfx` certificate. | `""` | No |
@@ -74,7 +70,7 @@ The following table lists the configurable parameters of the Technitium chart an
 | ports.dhcp.enabled | Enable DHCP server (UDP/67). | `false` | No |
 | **Platform Services** | | | |
 | serviceAccount.create | Create a dedicated ServiceAccount. | `true` | No |
-| ingress.enabled | Enable ingress; managed mode targets the observed primary, other modes target the web Service. | `false` | No |
+| ingress.enabled | Enable ingress to `-web`, which selects the observed primary in a cluster. | `false` | No |
 | ingress.className | IngressClass name (e.g. `"nginx"`, `"traefik"`). | `""` | No |
 | ingress.annotations | Annotations to add to the ingress resource. | `{}` | No |
 | service.labels | Extra labels on both Services (e.g. `lb-pool: aws` for a Cilium LB-IPAM `serviceSelector`). Chart-managed keys cannot be overridden. | `{}` | No |
@@ -87,11 +83,11 @@ The following table lists the configurable parameters of the Technitium chart an
 | service.dns.externalTrafficPolicy | Set to `Local` to preserve client source IPs. | `""` | No |
 | **Workload** | | | |
 | resources | Resource requests and limits for the container. | `{}` | No |
-| automountServiceAccountToken | Mount the Deployment pod's ServiceAccount token (`true` or `false`); unset leaves the Kubernetes default. Does not affect the cluster hook Job. | `null` | No |
-| enableServiceLinks | Inject environment variables for Services into the Deployment pod (`true` or `false`); unset leaves the Kubernetes default. | `null` | No |
-| dnsPolicy | DNS policy for the Deployment pod, such as `None` with `dnsConfig`; unset leaves the Kubernetes default. Does not affect the cluster hook Job. | `null` | No |
-| dnsConfig | Native DNS configuration for the Deployment pod (`nameservers`, `searches`, `options`); empty means unset. Does not affect the cluster hook Job. | `{}` | No |
-| affinity | Native Kubernetes affinity rules for the Deployment pod. Supports Helm templates; does not apply to the cluster hook Job. | `{}` | No |
+| automountServiceAccountToken | Mount each DNS member's ServiceAccount token (`true` or `false`); unset leaves the Kubernetes default. Does not affect cluster hooks or the observer. | `null` | No |
+| enableServiceLinks | Inject environment variables for Services into each DNS member (`true` or `false`); unset leaves the Kubernetes default. | `null` | No |
+| dnsPolicy | DNS policy for each DNS member, such as `None` with `dnsConfig`; unset leaves the Kubernetes default. Does not affect cluster hooks or the observer. | `null` | No |
+| dnsConfig | Native DNS configuration for each DNS member (`nameservers`, `searches`, `options`); empty means unset. Does not affect cluster hooks or the observer. | `{}` | No |
+| affinity | Native Kubernetes affinity rules for each DNS member. Supports Helm templates; does not apply to cluster hooks or the observer. | `{}` | No |
 | securityContext | Security context for the container. | `{}` | No |
 | **Persistence** | | | |
 | persistence.enabled | Create/mount a PVC for `/etc/dns`. Set `false` to use an `emptyDir`: everything in `/etc/dns` is lost when the pod is replaced (see Running without persistence). | `true` | No |
@@ -101,24 +97,20 @@ The following table lists the configurable parameters of the Technitium chart an
 | persistence.accessModes | List of access modes for the PVC. | `[ReadWriteOnce]` | No |
 | persistence.existingClaim | Use a pre-existing PVC instead of creating one (the chart then creates no PVC). | `""` | No |
 | **Clustering** | | | |
-| cluster.enabled | Participate in a Technitium cluster (see Clustering section below). | `false` | No |
-| cluster.domain | Shared cluster zone name; must be identical on every node. | `""` | If `cluster.enabled` |
-| cluster.primaryReleaseName | Helm release name of the primary node (set this on secondaries; empty on the primary). | `""` | No |
-| cluster.primaryAdminSecretName | Primary administrator Secret used by a secondary's autoJoin Job. | Derived from primary release | No |
-| cluster.primaryAdminPasswordKey | Key in the primary administrator Secret. | `password` | No |
-| cluster.autoHttps | Force HTTPS and generate a self-signed certificate for cluster nodes. | `true` | No |
-| cluster.managed.tls.serverCertificate | Existing PKCS#12 Secret and optional password Secret for managed members; see [managed clustering](docs/managed-clustering.md). | Disabled | No |
-| cluster.autoJoin | Run a post-install Job that calls the cluster init/join API. | `true` | No |
-| cluster.adminUsername | Admin username used by the join Job to authenticate. | `"admin"` | No |
-| cluster.primaryNodeTotp | TOTP for the primary's admin user when 2FA is enabled. | `""` | No |
-| cluster.jobImage.repository | Image used by the cluster-join Job (must include `curl`, non-root). | `curlimages/curl` | No |
-| cluster.jobImage.tag | Tag for the join-Job image. | `"8.10.1"` | No |
-| cluster.podNetworks | Pod CIDR(s) of the Kubernetes cluster, as a list or a comma-separated string. The primary sets them as Technitium's zone transfer and NOTIFY allowed networks. | `[]` | On the primary with `cluster.autoJoin` |
-| cluster.frontService.enabled | On the primary, add a shared DNS Service in front of every node with the same `cluster.domain`. | `false` | No |
-| cluster.frontService.type | Service type of the shared DNS Service. | `LoadBalancer` | No |
-| cluster.frontService.labels | Extra labels on the shared DNS Service (merged over `service.labels`). | `{}` | No |
-| cluster.frontService.annotations | Annotations on the shared DNS Service (e.g. an LB-IPAM IP). | `{}` | No |
-| cluster.frontService.externalTrafficPolicy | Set to `Local` to preserve client source IPs. | `""` | No |
+| cluster.enabled | Deploy cluster members in one StatefulSet. | `false` | No |
+| cluster.domain | Cluster DNS zone. | `""` | If `cluster.enabled` |
+| cluster.initialize | Permit cluster creation on the first install only. | `false` | For a fresh cluster |
+| cluster.secondaries | Additional members; total Pods = 1 + secondaries. | `0` | No |
+| cluster.podNetworks | Pod CIDRs allowed for zone transfer and NOTIFY; list or comma-separated string. | `[]` | If `cluster.enabled` |
+| cluster.bootstrapHttp | Temporary HTTP access to ordinal zero when migrating HTTP-only source data. | `false` | No |
+| cluster.tls.verify | Validate peer API certificates against member DNS names. | `true` | No |
+| cluster.tls.caSecretName / caConfigMapName | Existing PEM CA bundle; choose one source. | `""` | No |
+| cluster.tls.caKey | Data key for the CA bundle. | `ca.crt` | No |
+| cluster.tls.serverCertificate | PKCS#12 Secret and optional password Secret; see [clustering](docs/managed-clustering.md). | Disabled | No |
+| cluster.adminUsername | Administrator username for cluster hooks. | `admin` | No |
+| cluster.primaryNodeTotp | Short-lived TOTP for hook login and joins. | `""` | No |
+| cluster.roleObserver | Observer credentials, polling interval and container resources; see [values.yaml](technitium/values.yaml). | Admin Secret, 10s polling | No |
+| cluster.jobImage | Python image for hooks and the primary observer. | `python:3.12-alpine` | No |
 | **Zone Bootstrap** | | | |
 | bootstrap.enabled | Create the listed zones on every pod start if they are missing. | `true` | No |
 | bootstrap.zones | Forward zones: a name, or `{name, type}` (type defaults to `Primary`). | `[]` | No |
@@ -129,10 +121,10 @@ The following table lists the configurable parameters of the Technitium chart an
 
 > **Note:** If `ports.dhcp.enabled` is set to `true`, the pod may require `hostNetwork: true` or specific CNI configurations to broadcast DHCP discovery packets correctly.
 
-### Deployment pod DNS and ServiceAccount settings
+### Pod DNS and ServiceAccount settings
 
-The pod settings above apply only to the Technitium Deployment. To make the
-DNS server pod resolve through itself rather than the cluster resolver, use:
+These settings apply to DNS members in both standalone and clustered installs.
+To resolve through the DNS server itself:
 
 ```yaml
 dnsPolicy: None
@@ -148,9 +140,7 @@ chart setting alone does not establish that recursion works or prevent DNS
 dependency cycles. You can also set native `dnsConfig.searches` and
 `dnsConfig.options` when needed.
 
-The cluster init/join Job keeps its ServiceAccount token disabled and uses
-Kubernetes DNS to resolve peer Services. It does not inherit these Deployment
-pod settings.
+Cluster hooks and the observer use their own DNS and ServiceAccount settings.
 
 ## 💾 Running without persistence
 
@@ -193,7 +183,7 @@ What does **not** come back after a restart, because external-dns doesn't manage
 - Settings changed in the web UI: forwarders, blocklists, recursion, logging, users, groups, API tokens and DNS apps. Set what the chart exposes through `config.*` (`forwarders`, `blockListUrls`, `recursion`, and so on); those are applied on every start.
 - Query logs, dashboard stats and the cache.
 
-**Clustering needs persistence.** A clustered node on an `emptyDir` comes back as a blank server that is no longer in the cluster, and the join Job only runs on `helm install`/`upgrade`. Keep `persistence.enabled: true` for every release in a cluster.
+**Clustering requires persistence.** Membership and zone data survive Pod replacement on each member's retained PVC.
 
 ## 🔖 Versioning & Releases
 
@@ -221,38 +211,15 @@ kubectl get secret my-dns-admin -n technitium -o jsonpath="{.data.password}" | b
 
 ## 🧩 Clustering
 
-For one Helm release with all members in a StatefulSet, see
-[Managed secondaries](docs/managed-clustering.md). The mode is opt-in and uses
-retained per-member storage, a guarded Helm hook, and an observed-primary route.
-New cluster creation requires `cluster.managed.initialize=true` on the first
-install. Upgrades only verify membership and join new members. No separate
-cluster progress record is maintained.
+`cluster.enabled: true` deploys all members in one StatefulSet, with stable peer
+Services and retained per-member PVCs. Helm hooks initialize and expand the
+cluster; the observer routes `-web` to the current primary. `-dns` serves queries
+across ready members. Promotion remains an operator action. See
+[clustering](docs/managed-clustering.md) for configuration and operations.
 
-Two (or more) Helm releases of this chart can join a single Technitium cluster — typically deployed side-by-side in the same namespace. Each release stays an independent Pod + PVC + Service; clustering simply lets them share settings, allow/block lists, DNS apps, users, permissions, and DNSSEC keys.
+### Spread members across Kubernetes nodes
 
-### How it works
-
-- **Each release is a node.** Both releases live in the same namespace; resource names are prefixed with `{Release.Name}-technitium-…`, so there are no collisions.
-- **Web service over HTTPS.** Technitium clustering uses DANE-EE for node-to-node TLS, so the web service must be HTTPS and TLS cannot be terminated by a reverse proxy. Setting `cluster.enabled=true` flips on HTTPS with a self-signed certificate automatically.
-- **Each node is registered at its ClusterIP.** Technitium identifies cluster nodes by IP address. Its clustering guide says: "these IP addresses must be either static or care must be taken to ensure that they do not change later to avoid breaking the cluster unexpectedly." A pod IP changes on every restart, and a Service ClusterIP doesn't. So the chart registers each release's `<release>-technitium-web` ClusterIP, which also serves port 53 in cluster mode. A restarted node comes back at the same address with nothing to re-register.
-- **The pod networks are allowed for zone transfer and NOTIFY.** Traffic that a node starts (AXFR/IXFR, NOTIFY) leaves from its pod IP, not the registered ClusterIP. Left alone, Technitium refuses it, and the secondary's cluster catalog zone never syncs. The primary therefore sets Technitium's cluster-wide `zoneTransferAllowedNetworks` and `notifyAllowedNetworks` to `cluster.podNetworks`, and Technitium copies both settings to every node. This is required on the primary; see [NetworkPolicy](#networkpolicy) for what it opens.
-- **Automated init and join via Helm hook.** With `cluster.autoJoin=true` (default), a post-install/post-upgrade Job per release calls the Technitium HTTP API. On the primary it calls `/api/admin/cluster/init` and then applies the pod-network settings. On each secondary it calls `/api/admin/cluster/initJoin`. The Job finds ClusterIPs through cluster DNS and needs no Kubernetes API access. It is idempotent: on re-runs it checks `/api/admin/cluster/state`, re-applies the pod-network settings on the primary, and exits.
-- **One address for clients (optional).** `cluster.frontService.enabled=true` on the primary adds `<release>-technitium-cluster-dns`, a LoadBalancer on port 53 that selects the pods of every release with the same `cluster.domain`. If one node is down, clients keep getting answers from the others, which hold the same zones.
-- **Each node needs persistence.** A node's cluster membership lives in `/etc/dns`. On an `emptyDir` a replaced pod comes back as a blank server outside the cluster.
-
-### Install order
-
-The primary release **must** be installed first — secondaries' join Jobs read the primary's admin Secret via `secretKeyRef`. Installing a secondary first will leave its Job pod in `CreateContainerConfigError` until the primary's Secret exists. If the primary uses `config.existingSecret`, set the secondary's `cluster.primaryAdminSecretName` and `cluster.primaryAdminPasswordKey` to the primary Secret name/key.
-
-### Spread cluster nodes across Kubernetes nodes
-
-Separate Helm releases can otherwise be scheduled on the same Kubernetes node.
-Set `affinity` to native Kubernetes `nodeAffinity`, `podAffinity`, and/or
-`podAntiAffinity` rules. The default `{}` leaves placement unconstrained by the
-chart. Affinity values support Helm templates in the release context.
-
-Apply the following values to **every release** in the Technitium cluster to
-require a different Kubernetes node for each DNS server:
+Set workload `affinity` to require a separate node for each member:
 
 ```yaml
 affinity:
@@ -261,105 +228,18 @@ affinity:
       - topologyKey: kubernetes.io/hostname
         labelSelector:
           matchLabels:
-            technitium.io/cluster-domain: '{{ .Values.cluster.domain | replace "." "-" | trunc 63 | trimSuffix "-" }}'
+            app.kubernetes.io/instance: '{{ .Release.Name }}'
+            app.kubernetes.io/component: cluster-member
 ```
 
-This uses the chart's shared cluster-domain label, whose value replaces dots
-with hyphens and is truncated to 63 characters. It matches primary and secondary
-DNS pods in the same namespace, including peers with different release names.
-A release-specific `app.kubernetes.io/instance` selector would not match those
-peers. Pods with a different cluster-domain label and the init/join hook pods
-are not selected. Choose cluster domains whose normalized label values are
-distinct; dot replacement and truncation can otherwise cause collisions.
-
-Required anti-affinity leaves a DNS pod Pending when no eligible node remains:
-a three-node Technitium cluster needs three eligible Kubernetes nodes. To prefer
-separation while allowing co-location when capacity is limited, use:
-
-```yaml
-affinity:
-  podAntiAffinity:
-    preferredDuringSchedulingIgnoredDuringExecution:
-      - weight: 100
-        podAffinityTerm:
-          topologyKey: kubernetes.io/hostname
-          labelSelector:
-            matchLabels:
-              technitium.io/cluster-domain: '{{ .Values.cluster.domain | replace "." "-" | trunc 63 | trimSuffix "-" }}'
-```
-
-These rules apply to the DNS Deployment only. The init/join hook Jobs do not
-inherit them, so installing a node does not require an additional spare node
-for its hook. Kubernetes evaluates these rules when scheduling; adding them
-does not itself rebalance existing pods. Updating `affinity` changes the pod
-template and triggers this chart's Recreate rollout, so upgrade cluster members
-one at a time.
-
-### `dnsDomain` must align with `cluster.domain`
-
-Technitium generates its self-signed HTTPS cert at first boot using `config.dnsDomain` as the certificate's Common Name. After clustering, peers fetch each other's cluster-state and connect to URLs like `https://<node>.<cluster.domain>:53443/`, and their heartbeats validate that exact name against the cert's CN. So every release in the cluster needs:
-
-```yaml
-config:
-  dnsDomain: "<node-shortname>.<cluster.domain>"
-cluster:
-  domain: "<cluster.domain>"
-  podNetworks:          # primary only
-    - 10.244.0.0/16     # your cluster's pod CIDR
-```
-
-For example, with cluster domain `ns.example.local`, the primary uses `dnsDomain: tech-a.ns.example.local` and the secondary uses `dnsDomain: tech-b.ns.example.local`. Using a `dnsDomain` that isn't a subdomain of `cluster.domain` will produce `RemoteCertificateNameMismatch` heartbeat failures.
-
-### Example: two-release cluster in `technitium-test`
-
-The chart ships ready-to-use example values at `technitium/ci/cluster-primary.yaml` and `cluster-secondary.yaml`.
-
-```bash
-# 1. Primary
-helm install tech-a ./technitium \
-  --namespace technitium-test --create-namespace \
-  --values ./technitium/ci/cluster-primary.yaml
-
-# 2. Secondary (after the primary's Secret exists)
-helm install tech-b ./technitium \
-  --namespace technitium-test \
-  --values ./technitium/ci/cluster-secondary.yaml
-
-# 3. Watch the join Jobs
-kubectl -n technitium-test get jobs -l technitium.io/cluster-domain=ns-example-local
-kubectl -n technitium-test logs -l app.kubernetes.io/component=cluster-job --tail=200
-```
-
-After both Jobs report success, log into either web UI (`Administration → Cluster`) — both nodes should be listed, with one `Primary` and one `Secondary`.
-
-### Disabling automation
-
-If you'd rather initialize/join clustering by hand from the web UI, set `cluster.autoJoin=false` on both releases. The chart will still apply the discovery labels, enable HTTPS, and print join URLs + ClusterIP lookup commands in `NOTES.txt`. Register each node at its web ClusterIP, and on the primary add your pod CIDR under **Settings → Zone Transfer Allowed Networks** and **Notify Allowed Networks**. Without that step the catalog zone does not sync.
-
-### Discovering cluster members
-
-Every cluster resource carries the `technitium.io/cluster-domain` and `technitium.io/cluster-role` labels:
-
-```bash
-kubectl -n technitium-test get all -l technitium.io/cluster-domain=ns-example-local
-```
-
-### Limits
-
-- DHCP service clustering is not supported by Technitium yet.
-- Each release is a single-replica `Deployment` with its own PVC — scaling beyond 1 replica per release is out of scope; clustering across multiple releases is the supported topology.
-
-### Failover
-
-Every node answers DNS for the zones in the cluster catalog, so with `cluster.frontService` a node going down only removes one endpoint from the Service. Configuration changes, however, can only be made on the primary. Technitium has no automatic primary election; its guide describes "an option available to promote a secondary node to become a primary node in case when the primary node is offline and unrecoverable" (**Administration → Cluster** on the secondary). The chart does not automate promotion.
+Required anti-affinity needs one eligible Kubernetes node per member. Use
+preferred anti-affinity to allow co-location. Hooks and the observer do not
+inherit workload affinity.
 
 ### NetworkPolicy
 
-`cluster.podNetworks` lets any pod in those networks transfer every zone (AXFR) and send NOTIFY to every node without TSIG. On a shared cluster, restrict port 53 on the Technitium pods with a NetworkPolicy, so only the nodes themselves and your intended clients can reach it. For example, allow TCP/UDP 53 from pods labelled `technitium.io/cluster-domain=<domain>` and from your client namespaces. Keep the web ports (5380/53443) limited to the nodes and the namespaces that need the admin API, such as the external-dns webhook. A NetworkPolicy needs a CNI that enforces it (Cilium, Calico and others do).
-
-### Background
-
-Earlier chart versions registered the pod IP, which broke the cluster whenever a pod restarted. Earlier still, they registered the ClusterIP without allowing the pod networks, and catalog zone transfers were refused. [`docs/upstream-pr.md`](docs/upstream-pr.md) keeps the diagnosis trail.
+`cluster.podNetworks` permits zone transfer and NOTIFY from those Pod CIDRs.
+Restrict DNS and API access with a CNI-enforced NetworkPolicy on shared clusters.
 
 ## 🌐 Ingress
 

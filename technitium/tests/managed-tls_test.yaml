@@ -32,8 +32,8 @@ tests:
     template: managed-hook.yaml
     documentIndex: 5
     set: &managed
+      config.webServiceEnableHttps: true
       cluster.enabled: true
-      cluster.managed.enabled: true
       cluster.domain: cluster.example.test
       cluster.podNetworks: [10.244.0.0/16]
     asserts:
@@ -61,8 +61,8 @@ tests:
     documentIndex: 5
     set: &withCa
       <<: *managed
-      cluster.managed.tls.caSecretName: local-pki-ca
-      cluster.managed.tls.caKey: bundle.pem
+      cluster.tls.caSecretName: local-pki-ca
+      cluster.tls.caKey: bundle.pem
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -123,7 +123,7 @@ tests:
     documentIndex: 4
     set:
       <<: *managed
-      cluster.managed.tls.verify: false
+      cluster.tls.verify: false
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -135,18 +135,18 @@ tests:
     template: deployment.yaml
     set:
       <<: *managed
-      cluster.managed.tls.verify: "off"
+      cluster.tls.verify: "off"
     asserts:
       - failedTemplate:
-          errorMessage: cluster.managed.tls.verify must be a boolean
+          errorMessage: cluster.tls.verify must be a boolean
 
   - it: mounts a CA bundle ConfigMap for the coordinator
     template: managed-hook.yaml
     documentIndex: 5
     set: &withCaConfigMap
       <<: *managed
-      cluster.managed.tls.caConfigMapName: astralas-lan
-      cluster.managed.tls.caKey: root-certs.pem
+      cluster.tls.caConfigMapName: astralas-lan
+      cluster.tls.caKey: root-certs.pem
     asserts:
       - contains:
           path: spec.template.spec.volumes
@@ -199,23 +199,22 @@ tests:
     template: deployment.yaml
     set:
       <<: *withCaConfigMap
-      cluster.managed.tls.caSecretName: local-pki-ca
+      cluster.tls.caSecretName: local-pki-ca
     asserts:
       - failedTemplate:
-          errorMessage: set only one of cluster.managed.tls.caSecretName and caConfigMapName
+          errorMessage: set only one of cluster.tls.caSecretName and caConfigMapName
 
   - it: projects an existing server certificate and references its password
     template: statefulset-managed.yaml
     set: &withServerCertificate
       <<: *withCaConfigMap
-      cluster.autoHttps: false
       config.webServiceEnableHttps: true
       config.webServiceUseSelfSignedCert: false
       config.webServiceTlsCertificatePath: /peer-tls/server/keystore.p12
-      cluster.managed.tls.serverCertificate.secretName: cluster-server-tls
-      cluster.managed.tls.serverCertificate.key: custom.pfx
-      cluster.managed.tls.serverCertificate.passwordSecretName: cluster-keystore-password
-      cluster.managed.tls.serverCertificate.passwordKey: passphrase
+      cluster.tls.serverCertificate.secretName: cluster-server-tls
+      cluster.tls.serverCertificate.key: custom.pfx
+      cluster.tls.serverCertificate.passwordSecretName: cluster-keystore-password
+      cluster.tls.serverCertificate.passwordKey: passphrase
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -291,7 +290,7 @@ tests:
     template: statefulset-managed.yaml
     set:
       <<: *withServerCertificate
-      cluster.managed.tls.serverCertificate.passwordSecretName: ""
+      cluster.tls.serverCertificate.passwordSecretName: ""
     asserts:
       - notExists:
           path: spec.template.spec.containers[0].env[?(@.name == 'DNS_SERVER_WEB_SERVICE_TLS_CERTIFICATE_PASSWORD')]
@@ -300,10 +299,10 @@ tests:
     template: deployment.yaml
     set:
       <<: *withServerCertificate
-      cluster.autoHttps: true
+      config.webServiceUseSelfSignedCert: true
     asserts:
       - failedTemplate:
-          errorMessage: serverCertificate requires cluster.autoHttps=false and config.webServiceUseSelfSignedCert=false
+          errorMessage: serverCertificate requires config.webServiceUseSelfSignedCert=false
 
   - it: requires HTTPS with an existing certificate
     template: deployment.yaml
@@ -312,7 +311,7 @@ tests:
       config.webServiceEnableHttps: false
     asserts:
       - failedTemplate:
-          errorMessage: serverCertificate requires config.webServiceEnableHttps=true
+          errorMessage: clustering requires config.webServiceEnableHttps=true
 
   - it: rejects two keystore password sources
     template: deployment.yaml
@@ -327,7 +326,7 @@ tests:
     template: deployment.yaml
     set:
       <<: *withServerCertificate
-      cluster.managed.tls.serverCertificate.secretName: ""
+      cluster.tls.serverCertificate.secretName: ""
     asserts:
       - failedTemplate:
           errorMessage: serverCertificate.passwordSecretName requires serverCertificate.secretName
@@ -336,7 +335,7 @@ tests:
     template: deployment.yaml
     set:
       <<: *withServerCertificate
-      cluster.managed.tls.serverCertificate.key: ../keystore.p12
+      cluster.tls.serverCertificate.key: ../keystore.p12
     asserts:
       - failedTemplate:
           errorMessage: serverCertificate.key must be a valid Secret key
