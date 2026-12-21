@@ -21,8 +21,8 @@
 name: Release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -45,70 +45,52 @@ jobs:
       contents: write
       packages: write
     steps:
-      - name: Create GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@v3.1.1
-        with:
-          client-id: ${{ vars.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-
-      - name: Checkout
+      - name: Checkout release tag
         uses: actions/checkout@v6
         with:
-          token: ${{ steps.app-token.outputs.token }}
-          fetch-depth: 0
-
-      - name: Configure git identity
-        run: |
-          git config --global user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
-          git config --global user.name "${{ github.actor }}"
+          persist-credentials: false
 
       - name: Install Helm
         uses: azure/setup-helm@v4
         with:
-          version: v3.12.0
+          version: v3.21.3
 
-      - name: Package Chart
-        run: helm package technitium/ -d .cr-release-packages/
-
-      - name: Upload Chart to Release
-        run: gh release upload "${{ github.event.release.tag_name }}" .cr-release-packages/*.tgz
+      - name: Verify release tag matches chart version
+        id: chart
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-
-      # Same tarball as the GitHub Pages repository, so both install paths
-      # serve identical charts under the repository owner.
-      - name: Push Chart to ghcr.io (OCI)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          registry_owner="${GITHUB_REPOSITORY_OWNER,,}"
-          for chart in .cr-release-packages/*.tgz; do
-            helm push "$chart" "oci://ghcr.io/${registry_owner}/charts"
-          done
+          chart_version=$(helm show chart technitium | sed -n 's/^version: *//p' | tr -d '"\r')
+          if [ "$RELEASE_TAG" != "v$chart_version" ]; then
+            echo "Release tag $RELEASE_TAG does not match chart version $chart_version" >&2
+            exit 1
+          fi
+          printf 'version=%s\n' "$chart_version" >> "$GITHUB_OUTPUT"
 
-      - name: Install chart-releaser
-        run: |
-          gh release download \
-            --repo helm/chart-releaser \
-            --pattern "*linux_amd64.tar.gz" \
-            -D /tmp
-          tar xzf /tmp/chart-releaser_*_linux_amd64.tar.gz -C /usr/local/bin cr
+      - name: Package chart
+        id: package
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          CHART_VERSION: ${{ steps.chart.outputs.version }}
+        run: |
+          set -euo pipefail
+          package_dir="$RUNNER_TEMP/chart-release"
+          helm package technitium --destination "$package_dir"
+          printf 'archive=%s/technitium-%s.tgz\n' "$package_dir" "$CHART_VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Update Helm Repo Index
-        run: |
-          owner=$(cut -d '/' -f 1 <<< "$GITHUB_REPOSITORY")
-          repo=$(cut -d '/' -f 2 <<< "$GITHUB_REPOSITORY")
-          cr index \
-            --owner "$owner" \
-            --git-repo "$repo" \
-            --index-path ./index.yaml \
-            --package-path .cr-release-packages \
-            --config ./.github/config/cr.yaml \
-            --push
+      - name: Publish chart and GitHub Release
         env:
-          CR_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          CHART_ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          registry_repository="${GITHUB_REPOSITORY,,}"
+          helm push "$CHART_ARCHIVE" "oci://ghcr.io/$registry_repository"
+
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$CHART_ARCHIVE" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$CHART_ARCHIVE" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$RELEASE_TAG" --generate-notes
+          fi

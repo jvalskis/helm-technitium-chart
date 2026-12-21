@@ -12,14 +12,10 @@ helm install technitium ./technitium \
   --namespace technitium --create-namespace
 ```
 
-Published chart releases use the repository's GitHub Pages and OCI endpoints:
+Once a chart version is published, install it from GHCR:
 
 ```bash
-helm repo add technitium https://jvalskis.github.io/helm-technitium-chart
-helm install technitium technitium/technitium --namespace technitium --create-namespace
-
-# Or install a published version directly from OCI:
-helm install technitium oci://ghcr.io/jvalskis/charts/technitium --version <version> \
+helm install technitium oci://ghcr.io/jvalskis/helm-technitium-chart/technitium --version <version> \
   --namespace technitium --create-namespace
 ```
 
@@ -185,11 +181,11 @@ What does **not** come back after a restart, because external-dns doesn't manage
 
 **Clustering requires persistence.** Membership and zone data survive Pod replacement on each member's retained PVC.
 
-## 🔖 Versioning & Releases
+## 🔖 Versions
 
-The chart `appVersion` tracks the [Technitium DNS Server](https://github.com/TechnitiumSoftware/DnsServer) release it deploys, and the chart `version` follows semantic versioning for chart changes.
-
-**Release cadence:** every upstream Technitium release gets a matching chart release. When Technitium publishes a new version, bump `appVersion` in `technitium/Chart.yaml` to it, bump the chart `version`, and publish a chart release so the Helm repository offers an installable version per upstream release. Chart-only changes (template fixes, new values) ship as their own chart `version` bump without an `appVersion` change.
+The chart version identifies the Helm package. `appVersion` identifies the
+[Technitium DNS Server](https://github.com/TechnitiumSoftware/DnsServer) version
+deployed by default.
 
 ## 🔐 Security & Admin Password
 
