@@ -107,6 +107,7 @@ def request_json(url, *, headers=None, form=None, patch=None, context=None, time
         with open_request(request, context=context, timeout=timeout, server_name=server_name) as response:
             result = json.load(response)
     except urllib.error.HTTPError as exc:
+        exc.close()
         raise HttpError(exc.code) from None
     except (OSError, http.client.HTTPException, urllib.error.URLError) as exc:
         reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
