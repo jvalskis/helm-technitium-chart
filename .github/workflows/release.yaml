@@ -33,11 +33,11 @@ concurrency:
 
 jobs:
   Lint_Testing:
-    name: 🧪 Lint & Test
+    name: Lint & Test
     uses: ./.github/workflows/action-test.yaml
 
   Release:
-    name: 🚀 Release
+    name: Release
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: Lint_Testing

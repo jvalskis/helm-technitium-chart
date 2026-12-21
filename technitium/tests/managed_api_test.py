@@ -74,10 +74,13 @@ class ClientTests(unittest.TestCase):
     def test_forbidden_request_does_not_create_another_session(self):
         client = api.TechnitiumClient('10.0.0.1', 53443, 'test', 'synthetic')
         client.token = 'cached-session'
-        with mock.patch.object(api, 'open_request', side_effect=urllib.error.HTTPError('url', 403, 'denied', None, None)) as send:
+        body = io.BytesIO()
+        error = urllib.error.HTTPError('url', 403, 'denied', None, body)
+        with mock.patch.object(api, 'open_request', side_effect=error) as send:
             with self.assertRaises(api.AuthenticationError):
                 client.state(api.Deadline(10))
         send.assert_called_once()
+        self.assertTrue(body.closed)
 
     def test_redirects_are_rejected_before_forwarding_credentials(self):
         request = urllib.request.Request('https://synthetic.test/', headers={'Authorization': 'Bearer synthetic'})

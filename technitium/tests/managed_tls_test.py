@@ -4,6 +4,7 @@
 """Real TLS handshakes against a temporary local CA; no external services."""
 
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -74,8 +75,11 @@ class TLSTests(unittest.TestCase):
         (cls.root / 'request.cnf').write_text('[req]\ndistinguished_name=dn\n[dn]\n')
 
         def openssl(*args):
-            subprocess.run(['openssl', *args], cwd=cls.root, check=True,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+            try:
+                subprocess.run(['openssl', *args], cwd=cls.root, check=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+            except subprocess.CalledProcessError as error:
+                raise RuntimeError(f'openssl {args[0]} failed: {error.stderr.decode().strip()}') from error
 
         openssl('req', '-config', 'request.cnf', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '2',
                 '-subj', '/CN=Temporary Test CA', '-keyout', 'ca.key', '-out', 'ca.crt',
@@ -84,13 +88,27 @@ class TLSTests(unittest.TestCase):
         openssl('req', '-config', 'request.cnf', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', f'/CN={MEMBER}',
                 '-keyout', 'server.key', '-out', 'server.csr')
         (cls.root / 'extensions').write_text(
-            f'subjectAltName=DNS:{MEMBER}\nbasicConstraints=critical,CA:FALSE\n'
+            f'[server]\nsubjectAltName=DNS:{MEMBER}\nbasicConstraints=critical,CA:FALSE\n'
             'keyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n'
             'subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n')
-        for name, days in (('server', '2'), ('expired', '-1')):
-            openssl('x509', '-req', '-in', 'server.csr', '-CA', 'ca.crt', '-CAkey', 'ca.key',
-                    '-CAcreateserial', '-out', f'{name}.crt', '-days', days, '-sha256',
-                    '-extfile', 'extensions')
+        openssl('x509', '-req', '-in', 'server.csr', '-CA', 'ca.crt', '-CAkey', 'ca.key',
+                '-CAcreateserial', '-out', 'server.crt', '-days', '2', '-sha256',
+                '-extfile', 'extensions', '-extensions', 'server')
+
+        # Explicit past validity dates work across OpenSSL versions; negative
+        # -days values are rejected by newer releases.
+        (cls.root / 'ca.cnf').write_text(
+            '[ca]\ndefault_ca = test_ca\n[test_ca]\n'
+            'database = index.txt\nserial = serial\nnew_certs_dir = .\n'
+            'certificate = ca.crt\nprivate_key = ca.key\ndefault_md = sha256\n'
+            'policy = subject\n[subject]\ncommonName = supplied\n')
+        (cls.root / 'index.txt').write_text('')
+        (cls.root / 'serial').write_text('01\n')
+        now = datetime.now(timezone.utc)
+        openssl('ca', '-batch', '-notext', '-config', 'ca.cnf', '-in', 'server.csr',
+                '-out', 'expired.crt', '-startdate', (now - timedelta(days=2)).strftime('%Y%m%d%H%M%SZ'),
+                '-enddate', (now - timedelta(days=1)).strftime('%Y%m%d%H%M%SZ'),
+                '-extfile', 'extensions', '-extensions', 'server')
 
     @contextmanager
     def server(self, cert='server'):
