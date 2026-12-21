@@ -5,7 +5,7 @@ type: application
 version: 0.7.0
 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/technitium.png
 appVersion: "15.6.2"
-home: https://github.com/Bugs5382/helm-technitium-chart
+home: https://github.com/jvalskis/helm-technitium-chart
 maintainers:
   - name: jvalskis
     url: https://github.com/jvalskis
