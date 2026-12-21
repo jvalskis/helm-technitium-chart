@@ -5,7 +5,6 @@ on Kubernetes, supporting standalone servers and native clustering.
 
 Originally created by Shane ([Bugs5382](https://github.com/Bugs5382)) in
 [Bugs5382/helm-technitium-chart](https://github.com/Bugs5382/helm-technitium-chart).
-This continuation is maintained by [jvalskis](https://github.com/jvalskis).
 
 ## Install
 
