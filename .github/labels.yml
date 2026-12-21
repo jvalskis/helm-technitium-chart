@@ -18,7 +18,7 @@
 # AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-# Canonical label set for every Bugs5382 repo. job-label-sync.yaml reconciles a
+# Canonical label set for this repository. job-label-sync.yaml reconciles a
 # repo to exactly this set (it also deletes labels not listed here). Aligned to
 # the release-drafter categories + version-resolver and the conventional-commit
 # prefixes the autolabeler maps from PR titles.

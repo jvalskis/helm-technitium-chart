@@ -12,6 +12,9 @@ two things an agent must understand before changing it. -->
 
 ## Using helm-technitium-chart
 
+Managed primary observer requests and limits are configured independently through
+`cluster.managed.roleObserver.resources` in `technitium/values.yaml`.
+
 <!-- If this project is consumed by others (a library/plugin/action), describe the contract a
 consumer must respect: the single entry point, the public surface, required options, and anything
 that must not be bypassed. Delete this section for a leaf application. -->

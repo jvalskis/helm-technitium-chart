@@ -21,7 +21,6 @@
 suite: Deployment affinity
 templates:
   - deployment.yaml
-  - job-cluster.yaml
 tests:
 
   - it: omits affinity by default
@@ -47,7 +46,7 @@ tests:
             - topologyKey: kubernetes.io/hostname
               labelSelector:
                 matchLabels:
-                  technitium.io/cluster-domain: ns-example-local
+                  app.kubernetes.io/instance: ns-example-local
     asserts:
       - equal:
           path: spec.template.spec.affinity
@@ -64,7 +63,7 @@ tests:
                 topologyKey: kubernetes.io/hostname
                 labelSelector:
                   matchLabels:
-                    technitium.io/cluster-domain: ns-example-local
+                    app.kubernetes.io/instance: ns-example-local
     asserts:
       - equal:
           path: spec.template.spec.affinity
@@ -101,9 +100,6 @@ tests:
       name: technitium-2
       namespace: dns
     set:
-      cluster.enabled: true
-      cluster.domain: ns.example.local
-      cluster.primaryReleaseName: technitium
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -112,46 +108,15 @@ tests:
                 - '{{ .Release.Namespace }}'
               labelSelector:
                 matchLabels:
-                  technitium.io/cluster-domain: '{{ .Values.cluster.domain | replace "." "-" | trunc 63 | trimSuffix "-" }}'
+                  app.kubernetes.io/instance: '{{ .Release.Name }}'
     asserts:
       - equal:
-          path: spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].labelSelector.matchLabels["technitium.io/cluster-domain"]
-          value: ns-example-local
+          path: spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].labelSelector.matchLabels["app.kubernetes.io/instance"]
+          value: technitium-2
       - equal:
           path: spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].namespaces
           value:
             - dns
       - equal:
-          path: spec.template.metadata.labels["technitium.io/cluster-domain"]
-          value: ns-example-local
-
-  - it: does not apply workload anti-affinity to the cluster init Job
-    template: job-cluster.yaml
-    set:
-      cluster.enabled: true
-      cluster.domain: ns.example.local
-      cluster.podNetworks:
-        - 10.42.0.0/16
-      affinity: *requiredAntiAffinity
-    asserts:
-      - isKind:
-          of: Job
-      - notExists:
-          path: spec.template.spec.affinity
-      - notExists:
-          path: spec.template.metadata.labels["technitium.io/cluster-domain"]
-
-  - it: does not apply workload anti-affinity to the cluster join Job
-    template: job-cluster.yaml
-    set:
-      cluster.enabled: true
-      cluster.domain: ns.example.local
-      cluster.primaryReleaseName: technitium
-      affinity: *requiredAntiAffinity
-    asserts:
-      - isKind:
-          of: Job
-      - notExists:
-          path: spec.template.spec.affinity
-      - notExists:
-          path: spec.template.metadata.labels["technitium.io/cluster-domain"]
+          path: spec.template.metadata.labels["app.kubernetes.io/instance"]
+          value: technitium-2

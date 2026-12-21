@@ -46,46 +46,139 @@ Expand the name of the chart.
 {{- $key -}}
 {{- end }}
 
-{{/* Effective primary node Secret settings used by secondary cluster Jobs/NOTES. */}}
-{{- define "technitium.primaryAdminSecretName" -}}
-{{- $cluster := .Values.cluster | default dict -}}
-{{- if $cluster.primaryAdminSecretName -}}
-{{- $cluster.primaryAdminSecretName -}}
-{{- else -}}
-{{- $name := default .Chart.Name .Values.nameOverride -}}
-{{- if contains $name $cluster.primaryReleaseName -}}
-{{- printf "%s-admin" ($cluster.primaryReleaseName | trunc 63 | trimSuffix "-") -}}
-{{- else -}}
-{{- printf "%s-%s-admin" $cluster.primaryReleaseName $name | trunc 63 | trimSuffix "-" -}}
-{{- end -}}
-{{- end -}}
-{{- end }}
-
-{{- define "technitium.primaryAdminPasswordKey" -}}
-{{- $cluster := .Values.cluster | default dict -}}
-{{- $key := required "cluster.primaryAdminPasswordKey must not be empty" $cluster.primaryAdminPasswordKey -}}
-{{- if not (regexMatch "^[-._a-zA-Z0-9]+$" $key) -}}
-{{- fail "cluster.primaryAdminPasswordKey must contain only letters, numbers, dots, underscores, and hyphens" -}}
-{{- end -}}
-{{- $key -}}
-{{- end }}
-
 {{/*
-Create a default fully qualified app name.
-We truncate at 63 chars because some Kubernetes name fields are limited to this.
+Create a default fully qualified app name. Managed mode reserves room for
+member resource suffixes and hashes long names to avoid collisions.
 */}}
 {{- define "technitium.fullname" -}}
+{{- $raw := "" -}}
 {{- if .Values.fullnameOverride }}
-{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- $raw = .Values.fullnameOverride -}}
 {{- else }}
 {{- $name := default .Chart.Name .Values.nameOverride }}
 {{- if contains $name .Release.Name }}
-{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- $raw = .Release.Name -}}
 {{- else }}
-{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
+{{- $raw = printf "%s-%s" .Release.Name $name -}}
 {{- end }}
 {{- end }}
+{{- if and .Values.cluster.enabled (gt (len $raw) 44) -}}
+{{- printf "%s-%s" ($raw | trunc 35 | trimSuffix "-") ($raw | sha256sum | trunc 8) -}}
+{{- else -}}
+{{- $raw | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
 {{- end }}
+
+{{- define "technitium.managedValidate" -}}
+{{- $m := .Values.cluster | default dict -}}
+{{- if and (not $m.enabled) .Release.IsUpgrade -}}
+{{- range (lookup "apps/v1" "StatefulSet" .Release.Namespace "").items -}}
+{{- if eq (index (.metadata.labels | default dict) "app.kubernetes.io/instance") $.Release.Name -}}
+{{- fail "managed clustering cannot be disabled while its StatefulSet exists; migrate members deliberately first" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $m.enabled -}}
+{{- if not .Values.config.webServiceEnableHttps -}}{{ fail "clustering requires config.webServiceEnableHttps=true" }}{{- end -}}
+{{- $tls := $m.tls | default dict -}}
+{{- if not (kindIs "map" $tls) -}}{{ fail "cluster.tls must be a map" }}{{- end -}}
+{{- if and (hasKey $tls "verify") (not (kindIs "bool" $tls.verify)) -}}{{ fail "cluster.tls.verify must be a boolean" }}{{- end -}}
+{{- if and $tls.caSecretName $tls.caConfigMapName -}}{{ fail "set only one of cluster.tls.caSecretName and caConfigMapName" }}{{- end -}}
+{{- range $field := list "caSecretName" "caConfigMapName" -}}
+{{- $value := get $tls $field -}}
+{{- if and $value (not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" (toString $value))) -}}{{ fail (printf "cluster.tls.%s must be a valid resource name" $field) }}{{- end -}}
+{{- end -}}
+{{- if or $tls.caSecretName $tls.caConfigMapName -}}
+{{- if not (regexMatch "^[a-zA-Z0-9._-]+$" (toString ($tls.caKey | default "ca.crt"))) -}}{{ fail "cluster.tls.caKey must be a valid Secret key" }}{{- end -}}
+{{- end -}}
+{{- $cert := $tls.serverCertificate | default dict -}}
+{{- if not (kindIs "map" $cert) -}}{{ fail "cluster.tls.serverCertificate must be a map" }}{{- end -}}
+{{- range $field := list "secretName" "passwordSecretName" -}}
+{{- $value := get $cert $field -}}
+{{- if and $value (not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" (toString $value))) -}}{{ fail (printf "cluster.tls.serverCertificate.%s must be a valid Secret name" $field) }}{{- end -}}
+{{- end -}}
+{{- if and $cert.passwordSecretName (not $cert.secretName) -}}{{ fail "serverCertificate.passwordSecretName requires serverCertificate.secretName" }}{{- end -}}
+{{- if $cert.secretName -}}
+{{- if .Values.config.webServiceUseSelfSignedCert -}}{{ fail "serverCertificate requires config.webServiceUseSelfSignedCert=false" }}{{- end -}}
+{{- if not (regexMatch "^[a-zA-Z0-9._-]+$" (toString ($cert.key | default "keystore.p12"))) -}}{{ fail "serverCertificate.key must be a valid Secret key" }}{{- end -}}
+{{- $_ := include "technitium.managedServerCertificateMount" . -}}
+{{- if $cert.passwordSecretName -}}
+{{- if .Values.config.webServiceTlsCertificatePassword -}}{{ fail "set only one of serverCertificate.passwordSecretName and config.webServiceTlsCertificatePassword" }}{{- end -}}
+{{- if not (regexMatch "^[a-zA-Z0-9._-]+$" (toString ($cert.passwordKey | default "password"))) -}}{{ fail "serverCertificate.passwordKey must be a valid Secret key" }}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if and (hasKey $m "bootstrapHttp") (not (kindIs "bool" $m.bootstrapHttp)) -}}{{ fail "cluster.bootstrapHttp must be a boolean" }}{{- end -}}
+{{- if and .Values.bootstrap.enabled (or .Values.bootstrap.zones .Values.bootstrap.reverseZones) -}}{{ fail "bootstrap zones are not supported in managed mode; enroll zones after the cluster is verified" }}{{- end -}}
+{{- if ne (include "technitium.persistenceEnabled" .) "true" -}}{{ fail "cluster requires persistence.enabled=true" }}{{- end -}}
+{{- if (.Values.persistence | default dict).existingClaim -}}{{ fail "cluster cannot use persistence.existingClaim; each StatefulSet member needs its own claim" }}{{- end -}}
+{{- if not (regexMatch "^[0-9]$" (toString $m.secondaries)) -}}{{ fail "cluster.secondaries must be an integer from 0 to 9" }}{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "technitium.managedMemberName" -}}
+{{- printf "%s-cluster" (include "technitium.fullname" .) -}}
+{{- end -}}
+
+{{- define "technitium.managedHookName" -}}
+{{- printf "technitium-managed-%s-%s" (.Release.Name | trunc 24 | trimSuffix "-") (printf "%s/%s" .Release.Namespace .Release.Name | sha256sum | trunc 8) -}}
+{{- end -}}
+
+{{- define "technitium.managedTlsVerify" -}}
+{{- $tls := .Values.cluster.tls | default dict -}}
+{{- if hasKey $tls "verify" -}}{{ $tls.verify }}{{- else -}}true{{- end -}}
+{{- end -}}
+
+{{/* Mount two levels above the certificate so the final component is a regular
+file after Secret projection. A flat projected file keeps its symlink timestamp
+on renewal, while subPath mounts do not receive Secret updates at all. */}}
+{{- define "technitium.managedServerCertificateMount" -}}
+{{- $path := .Values.config.webServiceTlsCertificatePath -}}
+{{- $error := "config.webServiceTlsCertificatePath must be an absolute file path with at least two directories (for example /peer-tls/server/keystore.p12)" -}}
+{{- if not (kindIs "string" $path) -}}{{ fail $error }}{{- end -}}
+{{- if or (not (hasPrefix "/" $path)) (hasSuffix "/" $path) (eq (last (splitList "/" $path)) ".") -}}{{ fail $error }}{{- end -}}
+{{- if has ".." (splitList "/" $path) -}}{{ fail "config.webServiceTlsCertificatePath must not contain '..' components when projecting a Secret" }}{{- end -}}
+{{- $mount := dir (dir $path) -}}
+{{- if eq $mount "/" -}}{{ fail $error }}{{- end -}}
+{{- if hasPrefix ".." (base (dir $path)) -}}{{ fail "config.webServiceTlsCertificatePath cannot project a directory beginning with '..' in a Secret volume" }}{{- end -}}
+{{- $mount -}}
+{{- end -}}
+
+{{- define "technitium.managedTlsEnv" -}}
+{{- $tls := .Values.cluster.tls | default dict -}}
+- name: VERIFY_TLS
+  value: {{ include "technitium.managedTlsVerify" . | quote }}
+{{- if or $tls.caSecretName $tls.caConfigMapName }}
+- name: CA_FILE
+  value: /peer-ca/ca.crt
+{{- end -}}
+{{- end -}}
+
+{{- define "technitium.managedCaMount" -}}
+{{- $tls := .Values.cluster.tls | default dict -}}
+{{- if or $tls.caSecretName $tls.caConfigMapName -}}
+- name: managed-peer-ca
+  mountPath: /peer-ca
+  readOnly: true
+{{- end -}}
+{{- end -}}
+
+{{- define "technitium.managedCaVolume" -}}
+{{- $tls := .Values.cluster.tls | default dict -}}
+{{- if or $tls.caSecretName $tls.caConfigMapName -}}
+- name: managed-peer-ca
+{{- if $tls.caSecretName }}
+  secret:
+    secretName: {{ $tls.caSecretName | quote }}
+{{- else }}
+  configMap:
+    name: {{ $tls.caConfigMapName | quote }}
+{{- end }}
+    items:
+      - key: {{ $tls.caKey | default "ca.crt" | quote }}
+        path: ca.crt
+{{- end -}}
+{{- end -}}
+
 
 {{/*
 Create chart name and version as used by the chart label.
@@ -119,15 +212,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
-Cluster discovery labels. Emitted only when cluster.enabled is true so
-sibling releases can be listed with:
-  kubectl get pods -l technitium.io/cluster-domain=<domain>
+Cluster domain label. The observer owns the primary role label on member Pods.
 */}}
 {{- define "technitium.clusterLabels" -}}
 {{- if .Values.cluster.enabled }}
 {{- $domain := required "cluster.domain is required when cluster.enabled" .Values.cluster.domain }}
 technitium.io/cluster-domain: {{ $domain | replace "." "-" | trunc 63 | trimSuffix "-" | quote }}
-technitium.io/cluster-role: {{ ternary "secondary" "primary" (ne (.Values.cluster.primaryReleaseName | toString) "") | quote }}
 {{- end }}
 {{- end }}
 
@@ -145,14 +235,11 @@ true
 
 {{/*
 Zone bootstrap sidecar toggle (issue #43): on when bootstrap.enabled and at
-least one zone is listed, and never on a cluster secondary (zones created on
-the primary reach secondaries through the cluster catalog). Returns "true"
-or "".
+least one zone is listed, for standalone servers only. Returns "true" or "".
 */}}
 {{- define "technitium.bootstrapEnabled" -}}
 {{- $b := .Values.bootstrap | default dict -}}
-{{- $secondary := and .Values.cluster.enabled (ne (.Values.cluster.primaryReleaseName | toString) "") -}}
-{{- if and $b.enabled (or $b.zones $b.reverseZones) (not $secondary) -}}
+{{- if and $b.enabled (or $b.zones $b.reverseZones) (not .Values.cluster.enabled) -}}
 true
 {{- end -}}
 {{- end }}
@@ -183,42 +270,6 @@ Call with: dict "root" $ "labels" .Values.service.<svc>.labels
 {{- end }}
 {{ $k }}: {{ $v | toString | quote }}
 {{- end }}
-{{- end }}
-
-{{/*
-Effective HTTPS toggle. Clustering needs DANE-EE TLS on the web service, so
-cluster.enabled + cluster.autoHttps implies HTTPS even if the user did not
-explicitly opt in via config.webServiceEnableHttps.
-*/}}
-{{- define "technitium.httpsEnabled" -}}
-{{- if or .Values.config.webServiceEnableHttps (and .Values.cluster.enabled .Values.cluster.autoHttps) -}}
-true
-{{- end -}}
-{{- end }}
-
-{{/*
-Effective self-signed cert toggle. Same reasoning as httpsEnabled.
-*/}}
-{{- define "technitium.selfSignedCertEnabled" -}}
-{{- if or .Values.config.webServiceUseSelfSignedCert (and .Values.cluster.enabled .Values.cluster.autoHttps) -}}
-true
-{{- end -}}
-{{- end }}
-
-{{/*
-In-cluster web URL for an arbitrary release name in this release's namespace.
-Usage:
-  {{ include "technitium.webUrl" (dict "root" . "release" "my-primary") }}
-*/}}
-{{- define "technitium.webUrl" -}}
-{{- $root := .root -}}
-{{- $name := default $root.Chart.Name $root.Values.nameOverride -}}
-{{- $full := printf "%s-%s" .release $name | trunc 63 | trimSuffix "-" -}}
-{{- if eq (include "technitium.httpsEnabled" $root) "true" -}}
-https://{{ $full }}-web.{{ $root.Release.Namespace }}.svc.cluster.local:{{ $root.Values.ports.webHttps | default 53443 }}
-{{- else -}}
-http://{{ $full }}-web.{{ $root.Release.Namespace }}.svc.cluster.local:{{ $root.Values.ports.webHttp | default 5380 }}
-{{- end -}}
 {{- end }}
 
 {{/*
