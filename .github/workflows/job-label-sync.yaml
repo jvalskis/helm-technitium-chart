@@ -33,7 +33,7 @@ permissions:
   issues: write
 jobs:
   labeler:
-    name: 🏷️ Sync labels
+    name: Sync labels
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

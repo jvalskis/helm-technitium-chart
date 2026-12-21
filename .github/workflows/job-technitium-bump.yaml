@@ -49,7 +49,7 @@ permissions:
 
 jobs:
   test:
-    name: 🧪 Test Version Script
+    name: Test Version Script
     # Draft PRs are skipped; the schedule and manual runs always test first.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
@@ -62,7 +62,7 @@ jobs:
         run: bash .github/scripts/technitium-version_test.sh
 
   bump:
-    name: 🔄 Check Technitium Release
+    name: Check Technitium Release
     if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest

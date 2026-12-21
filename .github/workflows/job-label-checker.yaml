@@ -48,7 +48,7 @@ permissions:
   pull-requests: write
 jobs:
   autolabel:
-    name: 🏷️ Autolabel
+    name: Autolabel
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -84,7 +84,7 @@ jobs:
           gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=$label" >/dev/null
 
   categorizing-label:
-    name: ✅ Categorizing label present
+    name: Categorizing label present
     needs: [autolabel]
     # Run even if autolabel was skipped/failed; the label may already be present
     # from the PR title. Drafts are still skipped.

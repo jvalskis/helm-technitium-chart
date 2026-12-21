@@ -46,10 +46,10 @@ fast during a wave of PRs. The shipped workflows are shaped around that:
   pass, and mark it ready when the work is finished. That starts one CI run. After it is ready,
   push only real fixes, batched into one push.
 - **One job for the small checks.** PR Title, PR Body, PR Hygiene and the gitleaks secret scan are
-  steps of one `✅ PR Checks` job (`job-pr-checks.yaml`). Every step runs even when an earlier one
+  steps of one `PR Checks` job (`job-pr-checks.yaml`). Every step runs even when an earlier one
   fails, so the log shows every failure. This job and the label checker are the only workflows
   that react to `edited`: a title or body fix reruns them, not the chart tests.
-- **Pull requests only.** `🧪 Lint & Test` (helm lint, a dry run and a kind install), YamlLint and
+- **Pull requests only.** `Lint & Test` (helm lint, a dry run and a kind install), YamlLint and
   GoLic run on pull requests, not on push to `main`. The squash merge lands the tree the PR run
   already tested. Only the Release Manager (`job-version-bump.yaml`) runs on `main`: the
   pre-release prep on push, and the chart publish on a published release, which runs Lint & Test
@@ -68,7 +68,7 @@ fast during a wave of PRs. The shipped workflows are shaped around that:
 - **Every job has a `timeout-minutes`** (10 for small checks, 15 for the chart tests and the
   release jobs), so a hung job stops long before GitHub's 360-minute default. Jobs that call a
   reusable workflow (`uses:`) cannot take one; the called workflow's jobs carry it.
-- **Required checks:** if the ruleset lists required checks, use the job names: `✅ PR Checks`
+- **Required checks:** if the ruleset lists required checks, use the job names: `PR Checks`
   replaces `PR Title`, `PR Body`, `PR Hygiene` and `Gitleaks (secret scan)`.
 
 ## Releasing

@@ -44,13 +44,13 @@ jobs:
   # run already tested the tree the squash merge lands, so the pre-release prep
   # goes straight ahead.
   Lint_Testing:
-    name: 🧪 Lint & Test
+    name: Lint & Test
     if: github.event_name == 'release'
     uses: ./.github/workflows/action-test.yaml
 
   Update_Draft_Release:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    name: 📝 Pre-Release
+    name: Pre-Release
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -131,7 +131,7 @@ jobs:
 
   Release:
     if: github.event_name == 'release'
-    name: 🚀 Release
+    name: Release
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: Lint_Testing
