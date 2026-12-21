@@ -4,8 +4,8 @@ description: A Helm chart for deploying Technitium DNS Server on Kubernetes, pro
 type: application
 version: 0.6.1
 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/technitium.png
-appVersion: "15.6.0"
-home: https://github.com/jvalskis/helm-technitium-chart
+appVersion: "15.6.2"
+home: https://github.com/Bugs5382/helm-technitium-chart
 maintainers:
   - name: jvalskis
     url: https://github.com/jvalskis
