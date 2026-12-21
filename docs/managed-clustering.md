@@ -72,8 +72,10 @@ logging in again. Ingress TLS configuration is unchanged.
 
 `-web` follows the primary reported by a strict majority of members, including
 the primary itself. The observer uses the admin Secret by default; configure
-`cluster.managed.roleObserver` for separate credentials and polling. It does not
-promote or rejoin nodes. Routing can remain stale if the observer stops.
+`cluster.managed.roleObserver` for separate credentials and polling. Set
+`cluster.managed.roleObserver.resources` to configure the observer's requests and
+limits independently from the DNS members. It does not promote or rejoin nodes.
+Routing can remain stale if the observer stops.
 
 Peer API calls verify TLS against member DNS names by default
 (`cluster.managed.tls.verify: true`). Supply a private CA through `caConfigMapName`

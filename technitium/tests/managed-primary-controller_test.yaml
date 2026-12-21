@@ -46,6 +46,63 @@ tests:
           path: spec.template.spec.volumes[?(@.name == 'credentials')].secret.secretName
           value: dns-technitium-admin
 
+  - it: preserves the default observer resources
+    documentIndex: 4
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+
+  - it: preserves other defaults when only the CPU request is overridden
+    documentIndex: 4
+    set:
+      cluster.managed.roleObserver.resources.requests.cpu: 30m
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests:
+              cpu: 30m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+
+  - it: accepts custom observer requests and limits
+    documentIndex: 4
+    set:
+      cluster.managed.roleObserver.resources:
+        requests:
+          cpu: 25m
+          memory: 64Mi
+        limits:
+          cpu: 200m
+          memory: 256Mi
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+
+  - it: allows observer resources to be omitted explicitly
+    documentIndex: 4
+    set:
+      cluster.managed.roleObserver.resources: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].resources
+
   - it: limits Kubernetes writes to the named member Pods and Lease
     documentIndex: 1
     asserts:

@@ -130,13 +130,10 @@ spec:
             capabilities:
               drop: [ALL]
             readOnlyRootFilesystem: true
+          {{- with $observer.resources }}
           resources:
-            requests:
-              cpu: 10m
-              memory: 32Mi
-            limits:
-              cpu: 100m
-              memory: 128Mi
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           env:
             {{- include "technitium.managedTlsEnv" . | nindent 12 }}
             - name: PYTHONDONTWRITEBYTECODE

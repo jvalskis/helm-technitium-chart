@@ -345,6 +345,14 @@ cluster:
       # API token valid on all members, with Administration View permission.
       # Replaces password login (including for 2FA users); requires secretName.
       tokenKey: ""
+      # Resource requests and limits for the primary observer container.
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 128Mi
     # Python image for the cluster hooks and primary observer.
     jobImage:
       repository: python
