@@ -1,44 +1,23 @@
-# AGENTS.md - helm-technitium-chart
+# helm-technitium-chart
 
-Guide for AI agents working in this repository. Pair with `CLAUDE.md` (the working agreement and
-hook-enforced rules). Keep this file current when the build, layout, or public API changes.
+This repository contains the Helm chart for Technitium DNS Server on Kubernetes.
+Use working branches and keep changes scoped to the task.
 
-## What this is
+## Checks
 
-A Helm chart for deploying Technitium DNS Server on Kubernetes.
+Run the relevant checks from the repository root:
 
-<!-- Fill in: what the project does, what it ships (library, service, action, CLI), and the one or
-two things an agent must understand before changing it. -->
+```bash
+helm lint technitium
+helm unittest technitium
+python3 -B -m unittest discover -s technitium/tests -p 'managed_*_test.py'
+helm template technitium-test-release technitium --values technitium/ci/cluster-managed.yaml > /tmp/technitium-rendered.yaml
+helm package technitium --destination /tmp
+gitleaks detect --source . --redact --no-banner --config .gitleaks.toml
+```
 
-## Using helm-technitium-chart
-
-Managed primary observer requests and limits are configured independently through
-`cluster.managed.roleObserver.resources` in `technitium/values.yaml`.
-
-<!-- If this project is consumed by others (a library/plugin/action), describe the contract a
-consumer must respect: the single entry point, the public surface, required options, and anything
-that must not be bypassed. Delete this section for a leaf application. -->
-
-## Layout
-
-<!-- The directories that matter and what lives in each. Keep it short; point at the entry points. -->
-
-- `src/` - <what>
-- `<tests dir>/` - <what>
-
-## Build, test, lint
-
-<!-- The exact commands. Pull these from package.json scripts (npm), the Taskfile (Go/Task), or
-pyproject (Python) so they stay accurate. -->
-
-- Build: `<command>`
-- Test: `<command>` (note any service/fixture the integration tests require)
-- Lint: `<command>`
-- License headers / docs: `<command>`
-
-## Conventions and gotchas
-
-- See `CLAUDE.md` for the branch/commit/PR rules; they are enforced by the git hooks in
-  `.claude/hooks` (run `bash .claude/hooks/install.sh` once per clone).
-- Open every PR as a draft. CI skips drafts, so run the full checks locally, push once they pass, and mark the PR ready when the work is finished; see CLAUDE.md "CI and Actions minutes".
-- <project-specific conventions, non-obvious constraints, and traps an agent should know>
+The Helm unit tests require the `helm-unittest` plugin. CI pins its version and
+checksum in `action-test.yaml`. The install smoke test runs on a disposable kind
+cluster. Chart tests and secret scanning cover pull requests to any branch,
+including drafts and stacked changes. Release publishing calls the chart tests
+before uploading packages.

@@ -4,7 +4,7 @@
 
 ## 🚀 Quick Start
 
-To install the chart with the release name `technitium` from the Helm repository on GitHub Pages:
+Install from a checkout of [this repository](https://github.com/jvalskis/helm-technitium-chart):
 
 ```bash
 helm install technitium ./technitium \
