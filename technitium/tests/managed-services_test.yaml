@@ -1,0 +1,216 @@
+# MIT License
+#
+# Copyright (c) 2026 Shane & Contributors
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+suite: managed cluster Services
+templates:
+  - service.yaml
+  - service-managed.yaml
+values:
+  - ../ci/cluster-managed.yaml
+release:
+  name: dns
+  namespace: test
+tests:
+  - it: keeps the web Service name in managed mode
+    template: service.yaml
+    documentIndex: 0
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.name
+          value: dns-technitium-web
+
+  - it: routes shared DNS queries to every cluster member
+    template: service.yaml
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: technitium
+            app.kubernetes.io/instance: dns
+            app.kubernetes.io/component: cluster-member
+
+  - it: gives ordinal zero a stable peer endpoint
+    template: service-managed.yaml
+    documentIndex: 1
+    asserts:
+      - hasDocuments:
+          count: 4
+      - equal:
+          path: metadata.name
+          value: dns-technitium-cluster-0-web
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: technitium
+            app.kubernetes.io/instance: dns
+            app.kubernetes.io/component: cluster-member
+            statefulset.kubernetes.io/pod-name: dns-technitium-cluster-0
+
+  - it: gives ordinal one its own peer endpoint
+    template: service-managed.yaml
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: metadata.name
+          value: dns-technitium-cluster-1-web
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: technitium
+            app.kubernetes.io/instance: dns
+            app.kubernetes.io/component: cluster-member
+            statefulset.kubernetes.io/pod-name: dns-technitium-cluster-1
+
+  - it: gives ordinal two its own peer endpoint
+    template: service-managed.yaml
+    documentIndex: 3
+    asserts:
+      - equal:
+          path: metadata.name
+          value: dns-technitium-cluster-2-web
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: technitium
+            app.kubernetes.io/instance: dns
+            app.kubernetes.io/component: cluster-member
+            statefulset.kubernetes.io/pod-name: dns-technitium-cluster-2
+
+  - it: selects the primary label managed by the observer on live Pods
+    template: service.yaml
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: metadata.name
+          value: dns-technitium-web
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: technitium
+            app.kubernetes.io/instance: dns
+            app.kubernetes.io/component: cluster-member
+            technitium.io/cluster-role: primary
+      - contains:
+          path: spec.ports
+          content:
+            name: web-ui-http
+            port: 5380
+            targetPort: web-ui-http
+            protocol: TCP
+      - contains:
+          path: spec.ports
+          content:
+            name: web-ui-https
+            port: 53443
+            targetPort: web-ui-https
+            protocol: TCP
+
+  - it: exposes configured web ports on the web Service
+    template: service.yaml
+    documentIndex: 0
+    set:
+      ports.webHttp: 8080
+      ports.webHttps: 8443
+    asserts:
+      - contains:
+          path: spec.ports
+          content:
+            name: web-ui-http
+            port: 8080
+            targetPort: web-ui-http
+            protocol: TCP
+      - contains:
+          path: spec.ports
+          content:
+            name: web-ui-https
+            port: 8443
+            targetPort: web-ui-https
+            protocol: TCP
+
+  - it: keeps enabled DoH proxy ports available to managed ingress
+    template: service.yaml
+    documentIndex: 0
+    set:
+      ports.dohHttpProxy.enabled: true
+      ports.dohProxy.enabled: true
+    asserts:
+      - contains:
+          path: spec.ports
+          content:
+            name: doh-proxy-http
+            port: 80
+            targetPort: doh-proxy-http
+            protocol: TCP
+      - contains:
+          path: spec.ports
+          content:
+            name: doh-proxy
+            port: 8053
+            targetPort: doh-proxy
+            protocol: TCP
+
+  - it: preserves admin exposure settings on the managed web Service
+    template: service.yaml
+    documentIndex: 0
+    set:
+      service.web.type: LoadBalancer
+      service.labels:
+        shared-label: shared-value
+      service.web.labels:
+        endpoint: admin
+      service.web.annotations:
+        example.com/exposure: private
+    asserts:
+      - equal:
+          path: metadata.name
+          value: dns-technitium-web
+      - equal:
+          path: spec.type
+          value: LoadBalancer
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: web
+      - equal:
+          path: metadata.labels["shared-label"]
+          value: shared-value
+      - equal:
+          path: metadata.labels.endpoint
+          value: admin
+      - equal:
+          path: metadata.annotations["example.com/exposure"]
+          value: private
+
+  - it: preserves the standalone web Service
+    template: service.yaml
+    documentIndex: 0
+    set:
+      cluster.enabled: false
+    asserts:
+      - equal:
+          path: metadata.name
+          value: dns-technitium-web
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: web
+      - notExists:
+          path: spec.selector["technitium.io/cluster-role"]

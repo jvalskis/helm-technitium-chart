@@ -28,9 +28,7 @@
 # failure shows up in `kubectl logs` and the pod's restart count.
 #
 # Inputs (env): API_BASE, ADMIN_USER, ADMIN_PASSWORD (from the chart's admin
-# Secret, which Technitium also applies on every blank start), CATALOG
-# (optional cluster catalog zone), WAIT_FOR_CLUSTER ("true" on a cluster
-# primary).
+# Secret, which Technitium also applies on every blank start).
 set -eu
 
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) [$1] bootstrap: $2" >&2; }
@@ -105,8 +103,7 @@ ensure_zone() {
     return 0
   fi
   q="zone=${name}&type=${type}"
-  [ -n "${CATALOG:-}" ] && q="${q}&catalog=${CATALOG}"
-  log debug "creating zone ${name} (type=${type}${CATALOG:+, catalog=${CATALOG}})"
+  log debug "creating zone ${name} (type=${type})"
   body="$(api "/api/zones/create?${q}")" || die "zones/create transport error for ${name}"
   if [ "$(printf '%s' "$body" | status_of)" != "ok" ]; then
     die "zones/create for ${name} failed: $(printf '%s' "$body" | error_of)"
@@ -151,25 +148,6 @@ login() {
   log info "authenticated"
 }
 login
-
-if [ "${WAIT_FOR_CLUSTER:-false}" = "true" ]; then
-  # Cluster primary: zones join the cluster catalog so they sync to the
-  # secondaries, and the catalog exists only after the join Job ran init.
-  tries=0
-  while :; do
-    state="$(api /api/admin/cluster/state)" || state=""
-    printf '%s' "$state" | grep -q '"clusterInitialized":true' && break
-    if printf '%s' "$state" | grep -q '"status":"invalid-token"\|Invalid token or session expired'; then
-      log warn "session no longer valid; logging in again"
-      login
-    fi
-    tries=$((tries + 1))
-    [ $tries -le 200 ] || die "cluster not initialized after ${tries} checks; is cluster.autoJoin off?"
-    log debug "waiting for cluster init before creating catalog member zones (check ${tries})"
-    sleep 3
-  done
-  log info "cluster initialized; zones will join catalog ${CATALOG}"
-fi
 
 CREATED=0; EXISTING=0
 if [ -s "$ZONES_FILE" ]; then

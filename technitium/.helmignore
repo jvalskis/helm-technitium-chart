@@ -21,3 +21,18 @@
 .idea/
 *.tmproj
 .vscode/
+# Python bytecode and local caches
+__pycache__/
+*.pyc
+*.pyo
+# Test suites, synthetic CI values and coverage output.
+tests/
+ci/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+# Local package archives, provenance and logs.
+/*.tgz
+/*.prov
+*.log

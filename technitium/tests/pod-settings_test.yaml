@@ -21,7 +21,6 @@
 suite: Deployment pod settings
 templates:
   - deployment.yaml
-  - job-cluster.yaml
 tests:
 
   - it: omits optional pod fields by default
@@ -103,56 +102,5 @@ tests:
       - equal:
           path: spec.template.spec.dnsPolicy
           value: Default
-      - notExists:
-          path: spec.template.spec.dnsConfig
-
-  - it: keeps primary init Job DNS and token settings independent
-    template: job-cluster.yaml
-    set:
-      cluster.enabled: true
-      cluster.domain: ns.example.local
-      cluster.podNetworks:
-        - 10.42.0.0/16
-      automountServiceAccountToken: true
-      enableServiceLinks: false
-      dnsPolicy: None
-      dnsConfig:
-        nameservers:
-          - 127.0.0.1
-    asserts:
-      - isKind:
-          of: Job
-      - equal:
-          path: spec.template.spec.automountServiceAccountToken
-          value: false
-      - notExists:
-          path: spec.template.spec.enableServiceLinks
-      - notExists:
-          path: spec.template.spec.dnsPolicy
-      - notExists:
-          path: spec.template.spec.dnsConfig
-
-  - it: keeps secondary join Job DNS and token settings independent
-    template: job-cluster.yaml
-    set:
-      cluster.enabled: true
-      cluster.domain: ns.example.local
-      cluster.primaryReleaseName: technitium
-      automountServiceAccountToken: true
-      enableServiceLinks: false
-      dnsPolicy: None
-      dnsConfig:
-        nameservers:
-          - 127.0.0.1
-    asserts:
-      - isKind:
-          of: Job
-      - equal:
-          path: spec.template.spec.automountServiceAccountToken
-          value: false
-      - notExists:
-          path: spec.template.spec.enableServiceLinks
-      - notExists:
-          path: spec.template.spec.dnsPolicy
       - notExists:
           path: spec.template.spec.dnsConfig

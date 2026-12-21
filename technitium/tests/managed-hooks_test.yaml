@@ -1,0 +1,132 @@
+# MIT License
+#
+# Copyright (c) 2026 Shane & Contributors
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+suite: managed cluster hooks without progress storage
+templates:
+  - managed-hook.yaml
+values:
+  - ../ci/cluster-managed.yaml
+release:
+  name: dns
+  namespace: test
+tests:
+  - it: grants only read access to existing StatefulSets
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [apps]
+              resources: [statefulsets]
+              verbs: [list]
+  - it: disables the coordinator Kubernetes token
+    documentIndex: 5
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - notExists:
+          path: spec.template.spec.serviceAccountName
+  - it: permits explicitly authorized initialization on install
+    documentIndex: 5
+    release:
+      upgrade: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ALLOW_INITIALIZE
+            value: "true"
+  - it: does not permit initialization by default
+    documentIndex: 5
+    set:
+      cluster.initialize: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ALLOW_INITIALIZE
+            value: "false"
+  - it: ignores a retained initialization flag on upgrade
+    documentIndex: 5
+    release:
+      upgrade: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ALLOW_INITIALIZE
+            value: "false"
+
+  - it: requires HTTPS for the coordinator by default
+    documentIndex: 5
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BOOTSTRAP_HTTP
+            value: "false"
+
+  - it: permits explicit HTTP access to a legacy bootstrap member
+    documentIndex: 5
+    set:
+      cluster.bootstrapHttp: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: BOOTSTRAP_HTTP
+            value: "true"
+
+  - it: keeps coordinator scheduling and DNS independent of member settings
+    documentIndex: 5
+    set:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/component: cluster-member
+      automountServiceAccountToken: true
+      enableServiceLinks: true
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: [127.0.0.1]
+    asserts:
+      - notExists:
+          path: spec.template.spec.affinity
+      - notExists:
+          path: spec.template.spec.dnsPolicy
+      - notExists:
+          path: spec.template.spec.dnsConfig
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
+  - it: omits cluster hooks for standalone installations
+    set:
+      cluster.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
