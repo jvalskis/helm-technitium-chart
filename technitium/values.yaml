@@ -2,9 +2,6 @@
 
 # Technitium Specific Configurations
 config:
-  # The primary server  name used by this DNS Server to identify itself.
-  dnsDomain: "dns-server"
-
   # Plain text password for the DNS web console admin user.
   # Note: In the deployment spec, this is usually pulled from a Secret for better security.
   adminPassword: ""
@@ -20,9 +17,8 @@ config:
   # Usually only needed when using "host" network mode; defaults to "[::]" (all interfaces).
   webServiceLocalAddresses: ""
 
-  # Enables HTTPS for the web-based management console.
-  # If true, ensure ports.webHttps is set to the desired port it will listen on..
-  webServiceEnableHttps: ""
+  # Native clustering requires HTTPS. Disabling it is rejected.
+  webServiceEnableHttps: true
 
   # If true, the server generates a self-signed TLS certificate for the web console.
   webServiceUseSelfSignedCert: ""
@@ -86,20 +82,6 @@ image:
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
   # tag: ""
-
-# Deployment update strategy. Recreate is REQUIRED and enforced at render time:
-# any other value fails `helm template`/`install` with a clear error.
-#
-# Technitium keeps its config and zone data on one ReadWriteOnce PVC. With a
-# Deployment RollingUpdate, the new Pod may start before the old Pod releases
-# that claim, leaving the rollout stuck. Recreate stops the old Pod first.
-#
-# For high availability, enable clustering (see
-# `cluster` below). Each managed member has its own claim. Its StatefulSet
-# uses RollingUpdate to restart members one at a time, highest ordinal first.
-# updateStrategy below applies only to the standalone Deployment.
-updateStrategy:
-  type: Recreate
 
 ports:
   # Port for the DNS web management console (HTTP).
@@ -241,59 +223,17 @@ securityContext:
   runAsNonRoot: true
   runAsUser: 1000
 
-# Persistence configuration for the Technitium data volume (/etc/dns).
-# Example:
-# persistence:
-#   # Set to false to skip the PVC and use an emptyDir instead. Everything in
-#   # /etc/dns is lost when the pod is replaced. The chart Secret supplies the
-#   # initial admin password and bootstrap recreates the listed zones; restore
-#   # records and other required state from an external source. See
-#   # docs/configuration.md "Running without persistence". Clustering needs persistence.
-#   enabled: true
-#   size: 2Gi
-#   storageClass: ""
-#   accessModes:
-#     - ReadWriteOnce
-#   # Mount this pre-existing PVC instead of creating one.
-#   existingClaim: ""
-#   # Only used when enabled is false.
-#   emptyDir:
-#     sizeLimit: 64Mi
-persistence: {}
-
-# Zones created on every pod start if they are missing (issue #43). Existing
-# zones are left alone, so this is safe with or without persistence. Runs in
-# a small `bootstrap` sidecar on standalone servers. Clustered zones are
-# enrolled in the catalog through Technitium after initialization.
-bootstrap:
-  enabled: true
-  # Forward zones: a name, or {name, type} (type defaults to Primary).
-  # Example:
-  #   zones:
-  #     - local.example.com
-  #     - name: lab.example.com
-  #       type: Primary
-  zones: []
-  # Reverse (PTR) zones: IPv4 CIDRs, expanded to in-addr.arpa zones at the
-  # next octet boundary (10.110.0.0/19 -> 0-31.110.10.in-addr.arpa), or
-  # explicit .arpa names (use these for IPv6).
-  reverseZones: []
-  image:
-    repository: curlimages/curl
-    tag: "8.10.1"
-    pullPolicy: IfNotPresent
-  resources:
-    requests:
-      cpu: 5m
-      memory: 8Mi
-    limits:
-      cpu: 100m
-      memory: 32Mi
+# Retained /etc/dns storage for each StatefulSet member. Persistence is mandatory.
+persistence:
+  size: 2Gi
+  # Empty leaves storageClassName unset, using the Kubernetes default class.
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
 
 # One StatefulSet with stable peer Services and retained per-member claims.
 # See docs/managed-clustering.md for TLS, lifecycle and storage requirements.
 cluster:
-  enabled: false
   # Cluster DNS zone; member identities are <StatefulSet>-<ordinal>.<domain>.
   domain: ""
   # Pod CIDRs permitted for zone transfers and NOTIFY; list or comma-separated string.
@@ -306,9 +246,8 @@ cluster:
   # Explicitly permit cluster creation on a fresh Helm install only. Ignored
   # on upgrades; an unclustered existing member requires operator recovery.
   initialize: false
+  # Zero creates a one-member native cluster; two creates three members.
   secondaries: 0
-  # Explicit migration-only HTTP access to ordinal zero. No automatic HTTPS downgrade.
-  bootstrapHttp: false
   # Validate managed API certificates against each member's cluster DNS name.
   # Set verify=false explicitly for an untrusted self-signed test installation.
   tls:
@@ -319,7 +258,7 @@ cluster:
     caSecretName: ""
     caConfigMapName: ""
     caKey: ca.crt
-    # Existing PKCS#12 server certificate; mounted only in managed members.
+    # Existing PKCS#12 server certificate, mounted into DNS members.
     # Requires config.webServiceEnableHttps=true and webServiceUseSelfSignedCert=false.
     # The selected key is mounted at config.webServiceTlsCertificatePath.
     # Set that path explicitly, e.g. /peer-tls/server/keystore.p12. The chart

@@ -1,0 +1,5 @@
+# Required site inputs for template tests; keep optional chart defaults intact.
+cluster:
+  domain: cluster.example.test
+  podNetworks:
+    - 10.244.0.0/16

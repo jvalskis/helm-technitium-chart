@@ -3,7 +3,7 @@
 For common values and administrator access, see the
 [configuration reference](configuration.md).
 
-`cluster.enabled` creates one `OrderedReady` StatefulSet. Ordinal zero
+Every installation creates one `OrderedReady` StatefulSet. Ordinal zero
 starts as primary; Technitium's saved cluster state determines the current
 primary after that. `cluster.secondaries` counts additional members, so
 `0` creates one Pod. Each member has a stable name, peer Service, and retained
@@ -17,7 +17,6 @@ config:
   webServiceUseSelfSignedCert: false
   webServiceTlsCertificatePath: /peer-tls/server/keystore.p12
 cluster:
-  enabled: true
   domain: cluster.example.com
   podNetworks: [10.244.0.0/16] # replace with your Pod CIDRs
   initialize: false # override to true for the first install only
@@ -86,9 +85,9 @@ or `caSecretName`, with `caKey`; otherwise system CAs apply. Restart the observe
 and members after CA rotation. Explicitly setting `verify: false` disables
 verification for managed API calls and joins.
 
-Managed mode requires IPv4 peer Service addresses, persistence and
-`cluster.podNetworks`. Bootstrap zones and `persistence.existingClaim` are
-unsupported. Enroll replicated zones in the cluster catalog.
+Peer Services require IPv4 addresses. Persistent storage and
+`cluster.podNetworks` are mandatory. Enroll replicated application zones in the
+cluster catalog.
 
 ## Install, expand, and update
 
@@ -101,7 +100,8 @@ unsupported. Enroll replicated zones in the cluster catalog.
 - **Upgrade:** use `helm upgrade --wait` with hooks enabled. Pod changes roll
   highest ordinal first, regardless of primary role. The post-hook checks
   membership after the rollout. Render-only deployment and `--no-hooks` are
-  unsupported.
+  unsupported. See the [changelog](../CHANGELOG.md) for version-specific upgrade
+  instructions.
 - **Traffic:** TCP readiness does not prove membership or replication. Keep
   client traffic off `-dns` during installation, expansion and empty-PVC
   recovery; new Pods can receive queries before joining.
@@ -125,20 +125,6 @@ unsupported. Enroll replicated zones in the cluster catalog.
 5. Run the [cutover checks](#verify-before-client-cutover) before resuming traffic.
 
 Helm rollback does not undo promotion or persisted data changes.
-
-## Migrate a standalone primary
-
-1. Back up and stop the old server. Copy, clone or rebind its volume to
-   `config-storage-<StatefulSet name>-0`; the chart does not adopt arbitrary claim
-   names. Never mount the same data writable in both servers.
-2. Start with `secondaries: 0`. Align the saved identity and node IP with ordinal
-   zero and its `-0-web` Service; environment variables do not replace saved identity.
-3. For HTTP-only source data, temporarily enable `cluster.bootstrapHttp`.
-   Disable it after enabling HTTPS.
-4. For a new release, use the first-install flag above. For an existing release,
-   initialize through Technitium's UI, then rerun Helm.
-5. Verify migrated data and updates before expanding. Enroll imported zones in
-   the cluster catalog.
 
 ## Verify before client cutover
 

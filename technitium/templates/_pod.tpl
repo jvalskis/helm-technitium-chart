@@ -1,0 +1,220 @@
+{{/*
+MIT License
+
+Copyright (c) 2026 Shane & Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+*/}}
+{{- define "technitium.memberPod" -}}
+metadata:
+  labels:
+    {{- include "technitium.selectorLabels" . | nindent 4 }}
+    {{- with include "technitium.clusterLabels" . | trim }}
+    {{- . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- $config := .Values.config | default dict }}
+  {{- $adminSecret := $config.existingSecret | default "" }}
+  {{- if and $adminSecret (not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $adminSecret)) }}
+  {{- fail "config.existingSecret must be a valid Kubernetes Secret name" }}
+  {{- end }}
+  {{- if ne .Values.automountServiceAccountToken nil }}
+  automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+  {{- end }}
+  {{- if ne .Values.enableServiceLinks nil }}
+  enableServiceLinks: {{ .Values.enableServiceLinks }}
+  {{- end }}
+  {{- with .Values.dnsPolicy }}
+  dnsPolicy: {{ . }}
+  {{- end }}
+  {{- with .Values.dnsConfig }}
+  dnsConfig:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.affinity }}
+  affinity:
+    {{- tpl (toYaml .) $ | nindent 4 }}
+  {{- end }}
+  serviceAccountName: {{ include "technitium.serviceAccountName" . }}
+  {{- with .Values.podSecurityContext }}
+  securityContext:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  containers:
+    - name: technitium-dns-server
+      image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+      imagePullPolicy: {{ .Values.image.pullPolicy | default "IfNotPresent" }}
+      {{- with .Values.securityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      ports:
+        - containerPort: {{ .Values.ports.webHttp | default 5380 }}
+          name: web-ui-http
+          protocol: TCP
+        {{- if .Values.config.webServiceEnableHttps }}
+        - containerPort: {{ .Values.ports.webHttps | default 53443 }}
+          name: web-ui-https
+          protocol: TCP
+        {{- end }}
+        - containerPort: 53
+          name: dns-udp
+          protocol: UDP
+        - containerPort: 53
+          name: dns-tcp
+          protocol: TCP
+        {{- if .Values.ports.doq.enabled }}
+        - containerPort: 853
+          name: doq-udp
+          protocol: UDP
+        {{- end }}
+        {{- if .Values.ports.dot.enabled }}
+        - containerPort: 853
+          name: dot-tcp
+          protocol: TCP
+        {{- end }}
+        {{- if .Values.ports.doh3.enabled }}
+        - containerPort: 443
+          name: doh3-udp
+          protocol: UDP
+        {{- end }}
+        {{- if .Values.ports.doh.enabled }}
+        - containerPort: 443
+          name: doh-tcp
+          protocol: TCP
+        {{- end }}
+        {{- if .Values.ports.dohHttpProxy.enabled }}
+        - containerPort: 80
+          name: doh-proxy-http
+          protocol: TCP
+        {{- end }}
+        {{- if .Values.ports.dohProxy.enabled }}
+        - containerPort: 8053
+          name: doh-proxy
+          protocol: TCP
+        {{- end }}
+        {{- if .Values.ports.dhcp.enabled }}
+        - containerPort: 67
+          name: dhcp
+          protocol: UDP
+        {{- end }}
+      livenessProbe:
+        tcpSocket:
+          port: dns-tcp
+        initialDelaySeconds: 15
+        periodSeconds: 20
+      readinessProbe:
+        tcpSocket:
+          port: dns-tcp
+        initialDelaySeconds: 2
+        periodSeconds: 2
+      {{- with .Values.resources }}
+      resources:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      env:
+        - name: DNS_SERVER_DOMAIN
+          value: {{ printf "$(POD_NAME).%s" .Values.cluster.domain | quote }}
+        - name: DNS_SERVER_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "technitium.adminSecretName" . }}
+              key: {{ include "technitium.adminPasswordKey" . | quote }}
+        {{- if .Values.config.preferIpv6 }}
+        - name: DNS_SERVER_PREFER_IPV6
+          value: {{ .Values.config.preferIpv6 | quote }}
+        {{- end }}
+        {{- if .Values.config.webServiceLocalAddresses }}
+        - name: DNS_SERVER_WEB_SERVICE_LOCAL_ADDRESSES
+          value: {{ .Values.config.webServiceLocalAddresses | quote }}
+        {{- end }}
+        - name: DNS_SERVER_WEB_SERVICE_HTTP_PORT
+          value: {{ .Values.ports.webHttp | default 5380 | quote }}
+        {{- if .Values.config.webServiceEnableHttps }}
+        - name: DNS_SERVER_WEB_SERVICE_HTTPS_PORT
+          value: {{ .Values.ports.webHttps | default 53443 | quote }}
+        - name: DNS_SERVER_WEB_SERVICE_ENABLE_HTTPS
+          value: "true"
+        - name: DNS_SERVER_WEB_SERVICE_TLS_CERTIFICATE_PATH
+          value: {{ .Values.config.webServiceTlsCertificatePath | quote }}
+        {{- end }}
+        {{- if .Values.config.webServiceUseSelfSignedCert }}
+        - name: DNS_SERVER_WEB_SERVICE_USE_SELF_SIGNED_CERT
+          value: "true"
+        {{- end }}
+        {{- if .Values.config.webServiceTlsCertificatePassword }}
+        - name: DNS_SERVER_WEB_SERVICE_TLS_CERTIFICATE_PASSWORD
+          value: {{ .Values.config.webServiceTlsCertificatePassword | quote }}
+        {{- end }}
+        {{- if .Values.config.webServiceHttpToTlsRedirect }}
+        - name: DNS_SERVER_WEB_SERVICE_HTTP_TO_TLS_REDIRECT
+          value: {{ .Values.config.webServiceHttpToTlsRedirect | quote }}
+        {{- end }}
+        {{- if .Values.config.optionalProtocolDnsOverHttp }}
+        - name: DNS_SERVER_OPTIONAL_PROTOCOL_DNS_OVER_HTTP
+          value: {{ .Values.config.optionalProtocolDnsOverHttp | quote }}
+        {{- end }}
+        {{- if .Values.config.recursion }}
+        - name: DNS_SERVER_RECURSION
+          value: {{ .Values.config.recursion | quote }}
+        {{- end }}
+        {{- if .Values.config.recursionAcl }}
+        - name: DNS_SERVER_RECURSION_NETWORK_ACL
+          value: {{ .Values.config.recursionAcl | quote }}
+        {{- end }}
+        {{- if .Values.config.recursionDeniedNetworks }}
+        - name: DNS_SERVER_RECURSION_DENIED_NETWORKS
+          value: {{ .Values.config.recursionDeniedNetworks | quote }}
+        {{- end }}
+        {{- if .Values.config.recursionAllowedNetworks }}
+        - name: DNS_SERVER_RECURSION_ALLOWED_NETWORKS
+          value: {{ .Values.config.recursionAllowedNetworks | quote }}
+        {{- end }}
+        {{- if .Values.config.enableBlocking }}
+        - name: DNS_SERVER_ENABLE_BLOCKING
+          value: {{ .Values.config.enableBlocking | quote }}
+        {{- end }}
+        {{- if .Values.config.allowTxtBlockingReport }}
+        - name: DNS_SERVER_ALLOW_TXT_BLOCKING_REPORT
+          value: {{ .Values.config.allowTxtBlockingReport | quote }}
+        {{- end }}
+        {{- if .Values.config.blockListUrls }}
+        - name: DNS_SERVER_BLOCK_LIST_URLS
+          value: {{ .Values.config.blockListUrls | quote }}
+        {{- end }}
+        {{- if .Values.config.forwarders }}
+        - name: DNS_SERVER_FORWARDERS
+          value: {{ .Values.config.forwarders | quote }}
+        {{- end }}
+        {{- if .Values.config.forwarderProtocol }}
+        - name: DNS_SERVER_FORWARDER_PROTOCOL
+          value: {{ .Values.config.forwarderProtocol | quote }}
+        {{- end }}
+        {{- if .Values.config.logLocalTime }}
+        - name: DNS_SERVER_LOG_USING_LOCAL_TIME
+          value: {{ .Values.config.logLocalTime | quote }}
+        {{- end }}
+      volumeMounts:
+        - name: config-storage
+          mountPath: /etc/dns
+        - name: logs
+          mountPath: /var/log/technitium
+  volumes:
+    - name: logs
+      emptyDir: {}
+{{- end -}}

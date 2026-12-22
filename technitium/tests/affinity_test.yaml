@@ -18,19 +18,20 @@
 # AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-suite: Deployment affinity
+suite: StatefulSet member affinity
 templates:
-  - deployment.yaml
+  - statefulset-managed.yaml
+values:
+  - ../ci/required-values.yaml
 tests:
-
   - it: omits affinity by default
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     asserts:
       - notExists:
           path: spec.template.spec.affinity
 
   - it: omits affinity when explicitly disabled with null
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     set:
       affinity: null
     asserts:
@@ -38,7 +39,7 @@ tests:
           path: spec.template.spec.affinity
 
   - it: preserves required pod anti-affinity
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     set:
       affinity: &requiredAntiAffinity
         podAntiAffinity:
@@ -53,7 +54,7 @@ tests:
           value: *requiredAntiAffinity
 
   - it: preserves preferred pod anti-affinity and its weight
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     set:
       affinity: &preferredAntiAffinity
         podAntiAffinity:
@@ -69,8 +70,8 @@ tests:
           path: spec.template.spec.affinity
           value: *preferredAntiAffinity
 
-  - it: supports combined native node and pod affinity outside cluster mode
-    template: deployment.yaml
+  - it: supports combined native node and pod affinity
+    template: statefulset-managed.yaml
     set:
       affinity: &combinedAffinity
         nodeAffinity:
@@ -95,7 +96,7 @@ tests:
           value: *combinedAffinity
 
   - it: evaluates affinity templates in the release context
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     release:
       name: technitium-2
       namespace: dns

@@ -1,4 +1,4 @@
-Technitium DNS Server has been successfully deployed!
+The native Technitium DNS cluster has been deployed.
 
 {{- if .Values.config.existingSecret }}
 1. Administrator Secret:
@@ -34,7 +34,6 @@ Technitium DNS Server has been successfully deployed!
 {{- end }}
    kubectl get svc --namespace {{ .Release.Namespace }} {{ include "technitium.fullname" . }}-dns
 
-{{- if .Values.cluster.enabled }}
 
 4. Cluster ({{ .Values.cluster.domain }}):
    {{ add 1 (int .Values.cluster.secondaries) }} StatefulSet members with retained PVCs.
@@ -48,4 +47,3 @@ Technitium DNS Server has been successfully deployed!
    DNS queries: {{ include "technitium.fullname" . }}-dns (all ready members).
    Verify membership, zone replication and UDP/TCP answers before client cutover.
    https://github.com/jvalskis/helm-technitium-chart/blob/main/docs/managed-clustering.md
-{{- end }}

@@ -21,10 +21,8 @@
 config:
   webServiceEnableHttps: true
   webServiceUseSelfSignedCert: true
-  dnsDomain: ns0.cluster.example.test
   adminPassword: synthetic-chart-test-only
 cluster:
-  enabled: true
   domain: cluster.example.test
   podNetworks:
     - 10.244.0.0/16
@@ -36,5 +34,3 @@ cluster:
 service:
   dns:
     type: ClusterIP
-bootstrap:
-  enabled: false

@@ -24,13 +24,15 @@ templates:
 release:
   name: dns
   namespace: test
+values:
+  - ../ci/required-values.yaml
 tests:
   - it: remains disabled by default
     asserts:
       - hasDocuments:
           count: 0
 
-  - it: keeps standalone ingress on the web Service
+  - it: routes the default ingress to the primary web Service
     set:
       ingress.enabled: true
     asserts:

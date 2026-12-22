@@ -21,15 +21,15 @@
 suite: managed server certificate paths
 templates:
   - statefulset-managed.yaml
-  - deployment.yaml
 release:
   name: dns
   namespace: test
+values:
+  - ../ci/required-values.yaml
 tests:
   - it: derives a dedicated mount and nested item from the configured path
     template: statefulset-managed.yaml
     set: &certificate
-      cluster.enabled: true
       cluster.domain: cluster.example.test
       cluster.podNetworks: [10.244.0.0/16]
       config.webServiceEnableHttps: true
@@ -59,8 +59,8 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].volumeMounts[?(@.name == 'managed-server-tls')].subPathExpr
 
-  - it: preserves the standalone PVC certificate default
-    template: deployment.yaml
+  - it: keeps the stored certificate path when no server Secret is projected
+    template: statefulset-managed.yaml
     set:
       config.webServiceEnableHttps: true
     asserts:

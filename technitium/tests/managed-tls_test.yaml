@@ -23,17 +23,17 @@ templates:
   - managed-hook.yaml
   - managed-primary-controller.yaml
   - statefulset-managed.yaml
-  - deployment.yaml
 release:
   name: dns
   namespace: test
+values:
+  - ../ci/required-values.yaml
 tests:
   - it: validates coordinator certificates by default
     template: managed-hook.yaml
     documentIndex: 5
     set: &managed
       config.webServiceEnableHttps: true
-      cluster.enabled: true
       cluster.domain: cluster.example.test
       cluster.podNetworks: [10.244.0.0/16]
     asserts:
@@ -132,7 +132,7 @@ tests:
             value: "false"
 
   - it: rejects a non-boolean verification setting
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     set:
       <<: *managed
       cluster.tls.verify: "off"
@@ -196,7 +196,7 @@ tests:
             value: /peer-ca/ca.crt
 
   - it: rejects two CA sources
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     set:
       <<: *withCaConfigMap
       cluster.tls.caSecretName: local-pki-ca
@@ -296,7 +296,7 @@ tests:
           path: spec.template.spec.containers[0].env[?(@.name == 'DNS_SERVER_WEB_SERVICE_TLS_CERTIFICATE_PASSWORD')]
 
   - it: rejects automatic self-signed certificates with an existing certificate
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     set:
       <<: *withServerCertificate
       config.webServiceUseSelfSignedCert: true
@@ -305,7 +305,7 @@ tests:
           errorMessage: serverCertificate requires config.webServiceUseSelfSignedCert=false
 
   - it: requires HTTPS with an existing certificate
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     set:
       <<: *withServerCertificate
       config.webServiceEnableHttps: false
@@ -314,7 +314,7 @@ tests:
           errorMessage: clustering requires config.webServiceEnableHttps=true
 
   - it: rejects two keystore password sources
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     set:
       <<: *withServerCertificate
       config.webServiceTlsCertificatePassword: conflicting-password
@@ -323,7 +323,7 @@ tests:
           errorMessage: set only one of serverCertificate.passwordSecretName and config.webServiceTlsCertificatePassword
 
   - it: rejects a password Secret without a certificate Secret
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     set:
       <<: *withServerCertificate
       cluster.tls.serverCertificate.secretName: ""
@@ -332,7 +332,7 @@ tests:
           errorMessage: serverCertificate.passwordSecretName requires serverCertificate.secretName
 
   - it: rejects paths as Secret keys
-    template: deployment.yaml
+    template: statefulset-managed.yaml
     set:
       <<: *withServerCertificate
       cluster.tls.serverCertificate.key: ../keystore.p12
