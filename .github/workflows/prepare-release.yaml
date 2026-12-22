@@ -100,7 +100,7 @@ jobs:
           version: v3.21.3
 
       - name: Lint updated chart
-        run: helm lint technitium
+        run: helm lint technitium --values technitium/ci/required-values.yaml
 
       - name: Create or update release pull request
         env:

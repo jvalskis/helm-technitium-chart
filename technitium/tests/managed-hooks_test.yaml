@@ -75,25 +75,18 @@ tests:
             name: ALLOW_INITIALIZE
             value: "false"
 
-  - it: requires HTTPS for the coordinator by default
+  - it: always uses HTTPS for coordination
     documentIndex: 5
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: BOOTSTRAP_HTTP
-            value: "false"
-
-  - it: permits explicit HTTP access to a legacy bootstrap member
-    documentIndex: 5
-    set:
-      cluster.bootstrapHttp: true
-    asserts:
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: BOOTSTRAP_HTTP
-            value: "true"
+            name: HTTPS_PORT
+            value: "53443"
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == 'BOOTSTRAP_HTTP')]
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == 'HTTP_PORT')]
 
   - it: keeps coordinator scheduling and DNS independent of member settings
     documentIndex: 5
@@ -123,10 +116,3 @@ tests:
       - equal:
           path: spec.template.spec.automountServiceAccountToken
           value: false
-
-  - it: omits cluster hooks for standalone installations
-    set:
-      cluster.enabled: false
-    asserts:
-      - hasDocuments:
-          count: 0

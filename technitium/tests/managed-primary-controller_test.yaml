@@ -151,13 +151,6 @@ tests:
       - failedTemplate:
           errorMessage: cluster.roleObserver.pollSeconds must be an integer from 5 to 300
 
-  - it: creates no controller outside managed mode
-    set:
-      cluster.enabled: false
-    asserts:
-      - hasDocuments:
-          count: 0
-
   - it: leaves Lease state owned by the observer
     documentIndex: 5
     asserts:

@@ -6,7 +6,6 @@ describe effective defaults supplied by the templates.
 
 - [Parameter reference](#parameter-reference)
 - [Administrator access](#administrator-access)
-- [Running without persistence](#running-without-persistence)
 - [Pod DNS and placement](#pod-dns-and-placement)
 - [Ingress example](#ingress-example)
 - [Cluster operations](managed-clustering.md)
@@ -34,12 +33,11 @@ control HTTPS configuration in the chart.
 
 | Value | Default | Description |
 | --- | --- | --- |
-| `config.dnsDomain` | `dns-server` | Nonempty server identity. Cluster members instead use their Pod name plus cluster.domain. |
 | `config.adminPassword` | `""` | Initial chart-managed Secret password; an existing chart Secret is reused on upgrade. |
 | `config.existingSecret` | `""` | Existing administrator Secret in the release namespace; skips chart Secret creation. |
 | `config.passwordKey` | `password` | Password data key in config.existingSecret. Chart-generated Secrets always use password. |
 | `config.webServiceLocalAddresses` | `""` | Comma-separated web-service bind addresses passed to the server. |
-| `config.webServiceEnableHttps` | `""` | Use boolean true to expose/configure HTTPS. Required for clustering. |
+| `config.webServiceEnableHttps` | `true` | HTTPS is mandatory; false and non-boolean values are rejected. |
 | `config.webServiceUseSelfSignedCert` | `""` | Use boolean true to request a generated self-signed certificate. Incompatible with cluster.tls.serverCertificate.secretName. |
 | `config.webServiceTlsCertificatePath` | `/etc/dns/tls/cert.pfx` | Server PKCS#12 path. With an existing cluster certificate Secret, choose a dedicated nested path such as /peer-tls/server/keystore.p12. |
 | `config.webServiceTlsCertificatePassword` | `""` | PKCS#12 password. Cluster members can instead reference a password Secret. |
@@ -96,14 +94,13 @@ or host-network configuration beyond this chart's port setting.
 
 ### Workload and ServiceAccount
 
-These workload overrides apply to standalone DNS Pods and StatefulSet members.
+These workload overrides apply to the StatefulSet DNS members.
 Cluster hooks and the primary observer have their own DNS, security and
 ServiceAccount settings. Helm merges maps with defaults: `{}` does not clear a
 preset security context; use `null` to omit that context if needed.
 
 | Value | Default | Description |
 | --- | --- | --- |
-| `updateStrategy.type` | `Recreate` | Standalone Deployment strategy; Recreate is enforced. Clustering always uses StatefulSet RollingUpdate. |
 | `resources` | `{}` | DNS container resource requests and limits. |
 | `automountServiceAccountToken` | `null` | Optional DNS-member Pod token mounting; null leaves Kubernetes defaults. |
 | `enableServiceLinks` | `null` | Optional DNS-member Service environment injection; null leaves Kubernetes defaults. |
@@ -118,40 +115,20 @@ preset security context; use `null` to omit that context if needed.
 
 ### Storage
 
-`persistence` is `{}` in the values file. The defaults below are effective
-template defaults. Standalone installs create `<fullname>-config-pvc` unless an
-existing claim is supplied. Clustering uses a retained claim per StatefulSet
-member and rejects both `persistence.enabled: false` and `existingClaim`.
+Each StatefulSet member gets its own retained `/etc/dns` claim through
+volumeClaimTemplates. Storage is mandatory. The chart does not support emptyDir
+or adopting an arbitrary existingClaim.
 
 | Value | Default | Description |
 | --- | --- | --- |
-| `persistence.enabled` | `true` | Use persistent storage. Boolean false selects emptyDir for standalone installs. |
 | `persistence.size` | `2Gi` | Requested PVC size. |
 | `persistence.storageClass` | Unset; Kubernetes default StorageClass | StorageClass for new claims; empty or absent leaves storageClassName unset. |
 | `persistence.accessModes` | `[ReadWriteOnce]` | Requested PVC access modes. |
-| `persistence.existingClaim` | Unset | Use an existing PVC instead of creating one; standalone only. |
-| `persistence.emptyDir.sizeLimit` | Unset | Optional emptyDir limit when persistence.enabled is false. |
-
-### Zone bootstrap
-
-The sidecar creates missing zones once per Pod start and then idles. Existing
-zones are left unchanged. Bootstrap zone lists cannot be used with clustering;
-enroll replicated zones in the Technitium cluster catalog instead.
-
-| Value | Default | Description |
-| --- | --- | --- |
-| `bootstrap.enabled` | `true` | Allow the standalone zone-bootstrap sidecar when at least one zone is listed. |
-| `bootstrap.zones` | `[]` | Zones to create: a name or {name, type}; type defaults to Primary. |
-| `bootstrap.reverseZones` | `[]` | IPv4 CIDRs expanded at the next octet boundary, or explicit .arpa zone names; use explicit ip6.arpa names for IPv6. |
-| `bootstrap.image.repository` | `curlimages/curl` | Bootstrap image, with curl and a non-root user. |
-| `bootstrap.image.tag` | `8.10.1` | Bootstrap image tag. |
-| `bootstrap.image.pullPolicy` | `IfNotPresent` | Bootstrap image pull policy. |
-| `bootstrap.resources` | `5m/8Mi` requests; `100m/32Mi` limits | Bootstrap sidecar requests and limits. |
 
 ### Clustering
 
-Enabling clustering also requires HTTPS, persistent storage and a nonempty
-cluster domain. Member Service addresses must be IPv4. Primary promotion is
+All installations require HTTPS, persistent storage and a nonempty cluster
+domain. Member Service addresses must be IPv4. Primary promotion is
 manual: the observer updates routing but does not elect or promote a member.
 Follow [managed clustering](managed-clustering.md) for initial installation,
 expansion, TLS, updates and recovery. Cluster installs/upgrades require Helm
@@ -159,13 +136,11 @@ hooks; a render-only deployment is insufficient.
 
 | Value | Default | Description |
 | --- | --- | --- |
-| `cluster.enabled` | `false` | Use one StatefulSet, stable peer Services, lifecycle hooks and the primary observer. |
-| `cluster.domain` | `""` | Shared cluster DNS zone; required when clustering is enabled. |
+| `cluster.domain` | `""` | Shared cluster DNS zone; required for every installation. |
 | `cluster.podNetworks` | `[]` | Pod CIDRs as a list or comma-separated string; required for cluster transfer/NOTIFY settings. |
 | `cluster.initialize` | `false` | Permit fresh-cluster creation on the first install only; keep false in saved values. |
 | `cluster.secondaries` | `0` | Additional members: 0 through 9, so total members are 1 through 10. |
-| `cluster.bootstrapHttp` | `false` | Explicit temporary HTTP access to ordinal zero for migration; see the operations guide. |
-| `cluster.adminUsername` | `admin` | API username for cluster hooks, observer fallback and the standalone bootstrap sidecar. |
+| `cluster.adminUsername` | `admin` | API username for cluster hooks and observer fallback. |
 | `cluster.primaryNodeTotp` | `""` | Short-lived TOTP for hook login/joins when required. |
 | `cluster.tls.verify` | `true` | Validate managed API TLS certificates against member DNS names. |
 | `cluster.tls.caSecretName` | `""` | Existing PEM CA-bundle Secret; mutually exclusive with caConfigMapName. |
@@ -198,15 +173,14 @@ naming, retrieve the generated password with:
 kubectl --namespace technitium get secret technitium-admin -o jsonpath='{.data.password}' | base64 --decode
 ```
 
-The default management Service is `ClusterIP`. For the default HTTP setup:
+The management Service is `ClusterIP` by default. For its HTTP endpoint:
 
 ```bash
 kubectl --namespace technitium port-forward svc/technitium-web 5380:5380
 ```
 
-Open `http://127.0.0.1:5380` and log in as `admin`. With clustering, the shared
-management Service targets the observed primary and has no backend until one
-is identified; see the [operations guide](managed-clustering.md).
+Open `http://127.0.0.1:5380` and log in as `admin`. The shared management Service
+targets the observed primary and has no backend until one is identified; see the [operations guide](managed-clustering.md).
 
 To supply credentials externally, create the Secret in the release namespace
 before installing, then configure its name and key:
@@ -219,31 +193,6 @@ config:
 
 Use that Secret/key instead of the generated-password command above. Keep the
 Secret credentials aligned with any existing Technitium server credentials.
-
-## Running without persistence
-
-This mode is supported for standalone installs. Pod replacement discards all
-contents of `/etc/dns`, including server settings, users, API tokens and zone
-data. Creating zones does not restore their records; an external source must
-restore the records and any other required state.
-
-For example, create a missing primary zone and an IPv4 reverse zone at startup:
-
-```yaml
-persistence:
-  enabled: false
-  emptyDir:
-    sizeLimit: 64Mi
-bootstrap:
-  zones:
-    - home.example.com
-  reverseZones:
-    - 192.0.2.0/24
-```
-
-The reverse zone is `2.0.192.in-addr.arpa`. Bootstrap leaves existing zones alone
-and does not continuously reconcile them. No sidecar is rendered when both zone
-lists are empty. This mode cannot be combined with clustering.
 
 ## Pod DNS and placement
 

@@ -20,7 +20,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */}}
-{{- if .Values.cluster.enabled -}}
 {{- $name := include "technitium.managedHookName" . -}}
 {{- $image := .Values.cluster.jobImage -}}
 {{- $networks := .Values.cluster.podNetworks | default list -}}
@@ -200,10 +199,6 @@ spec:
               value: {{ .Values.cluster.primaryNodeTotp | quote }}
             - name: POD_NETWORKS
               value: {{ $networks | join "," | nospace | quote }}
-            - name: BOOTSTRAP_HTTP
-              value: {{ .Values.cluster.bootstrapHttp | default false | quote }}
-            - name: HTTP_PORT
-              value: {{ .Values.ports.webHttp | default 5380 | quote }}
             - name: HTTPS_PORT
               value: {{ .Values.ports.webHttps | default 53443 | quote }}
           volumeMounts:
@@ -216,4 +211,3 @@ spec:
           configMap:
             name: {{ $name }}-scripts
         {{- include "technitium.managedCaVolume" . | nindent 8 }}
-{{- end }}

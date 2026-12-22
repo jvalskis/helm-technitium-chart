@@ -18,10 +18,8 @@
 # AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-suite: managed cluster workload
+suite: native StatefulSet workload
 templates:
-  - deployment.yaml
-  - pvc.yaml
   - statefulset-managed.yaml
 values:
   - ../ci/cluster-managed.yaml
@@ -29,21 +27,10 @@ release:
   name: dns
   namespace: test
 tests:
-  - it: replaces the Deployment with one StatefulSet in managed mode
-    template: deployment.yaml
+  - it: gives three members independent claims and stable identity
     asserts:
-      - hasDocuments:
-          count: 0
-
-  - it: does not mount the independent Deployment claim
-    template: pvc.yaml
-    asserts:
-      - hasDocuments:
-          count: 0
-
-  - it: gives all three members independent claims and stable pod identity
-    template: statefulset-managed.yaml
-    asserts:
+      - hasDocuments: {count: 1}
+      - isKind: {of: StatefulSet}
       - equal:
           path: metadata.name
           value: dns-technitium-cluster
@@ -53,11 +40,11 @@ tests:
       - equal:
           path: spec.podManagementPolicy
           value: OrderedReady
-      - notExists:
-          path: spec.template.metadata.labels["technitium.io/cluster-role"]
       - equal:
           path: spec.updateStrategy.type
           value: RollingUpdate
+      - notExists:
+          path: spec.template.metadata.labels["technitium.io/cluster-role"]
       - equal:
           path: spec.volumeClaimTemplates[0].metadata.name
           value: config-storage
@@ -72,114 +59,138 @@ tests:
           path: spec.template.spec.containers[0].readinessProbe.tcpSocket.port
           value: dns-tcp
 
-  - it: keeps ordinal zero when secondary count is zero
-    template: statefulset-managed.yaml
+  - it: runs one native member when no secondaries are requested
     set:
       cluster.secondaries: 0
     asserts:
+      - isKind: {of: StatefulSet}
       - equal:
           path: spec.replicas
           value: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POD_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.name
 
-  - it: rejects ephemeral storage
-    template: deployment.yaml
+  - it: configures storage independently for every member
+    set:
+      persistence.size: 3Gi
+      persistence.storageClass: fast-storage
+      persistence.accessModes: [ReadWriteOncePod]
+    asserts:
+      - equal:
+          path: spec.volumeClaimTemplates[0].spec
+          value:
+            accessModes: [ReadWriteOncePod]
+            resources:
+              requests:
+                storage: 3Gi
+            storageClassName: fast-storage
+
+  - it: rejects removed cluster.enabled set to false
+    set:
+      cluster.enabled: false
+    asserts:
+      - failedTemplate:
+          errorMessage: cluster.enabled was removed in chart 2.0; configure the native cluster directly
+
+  - it: rejects removed cluster.enabled set to true
+    set:
+      cluster.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: cluster.enabled was removed in chart 2.0; configure the native cluster directly
+
+  - it: rejects removed persistence.enabled set to false
     set:
       persistence.enabled: false
     asserts:
       - failedTemplate:
-          errorMessage: cluster requires persistence.enabled=true
+          errorMessage: persistence.enabled was removed in chart 2.0; each StatefulSet member always has its own retained PVC
 
-  - it: rejects a single existing claim for the entire StatefulSet
-    template: deployment.yaml
+  - it: rejects removed persistence.existingClaim set to legacy-pvc
     set:
       persistence.existingClaim: legacy-pvc
     asserts:
       - failedTemplate:
-          errorMessage: cluster cannot use persistence.existingClaim; each StatefulSet member needs its own claim
+          errorMessage: persistence.existingClaim was removed in chart 2.0; each StatefulSet member always has its own retained PVC
 
-  - it: rejects fractional and excessive counts
-    template: deployment.yaml
+  - it: rejects removed persistence.emptyDir set to {}
+    set:
+      persistence.emptyDir: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: persistence.emptyDir was removed in chart 2.0; each StatefulSet member always has its own retained PVC
+
+  - it: rejects removed bootstrap.enabled set to false
+    set:
+      bootstrap.enabled: false
+    asserts:
+      - failedTemplate:
+          errorMessage: bootstrap was removed in chart 2.0; all DNS servers use the native StatefulSet cluster
+
+  - it: rejects removed updateStrategy.type set to Recreate
+    set:
+      updateStrategy.type: Recreate
+    asserts:
+      - failedTemplate:
+          errorMessage: updateStrategy was removed in chart 2.0; all DNS servers use the native StatefulSet cluster
+
+  - it: rejects removed cluster.bootstrapHttp set to true
+    set:
+      cluster.bootstrapHttp: true
+    asserts:
+      - failedTemplate:
+          errorMessage: cluster.bootstrapHttp was removed in chart 2.0; configure the native cluster directly
+
+  - it: rejects removed config.dnsDomain set to legacy-server
+    set:
+      config.dnsDomain: legacy-server
+    asserts:
+      - failedTemplate:
+          errorMessage: config.dnsDomain was removed in chart 2.0; member identities are derived from cluster.domain
+
+  - it: rejects cluster.domain set to ""
+    set:
+      cluster.domain: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: cluster.domain is required
+
+  - it: rejects cluster.podNetworks set to []
+    set:
+      cluster.podNetworks: []
+    asserts:
+      - failedTemplate:
+          errorMessage: cluster.podNetworks is required
+
+  - it: rejects cluster.secondaries set to 2.5
     set:
       cluster.secondaries: 2.5
     asserts:
       - failedTemplate:
           errorMessage: cluster.secondaries must be an integer from 0 to 9
 
-  - it: rejects more than nine secondaries
-    template: deployment.yaml
+  - it: rejects cluster.secondaries set to 10
     set:
       cluster.secondaries: 10
     asserts:
       - failedTemplate:
           errorMessage: cluster.secondaries must be an integer from 0 to 9
 
-  - it: rejects static zone bootstrap after promotion could change roles
-    template: deployment.yaml
-    set:
-      bootstrap.enabled: true
-      bootstrap.zones:
-        - example.test
-    asserts:
-      - failedTemplate:
-          errorMessage: bootstrap zones are not supported in managed mode; enroll zones after the cluster is verified
-
-  - it: rejects an ambiguous HTTP override
-    template: deployment.yaml
-    set:
-      cluster.bootstrapHttp: "yes"
-    asserts:
-      - failedTemplate:
-          errorMessage: cluster.bootstrapHttp must be a boolean
-
-  - it: refuses to disable managed mode even if the requested name changes
-    template: deployment.yaml
-    release:
-      upgrade: true
-    set:
-      cluster.enabled: false
-      fullnameOverride: changed-name
-    kubernetesProvider:
-      scheme:
-        "apps/v1/StatefulSet":
-          gvr:
-            group: apps
-            version: v1
-            resource: statefulsets
-          namespaced: true
-      objects:
-        - apiVersion: apps/v1
-          kind: StatefulSet
-          metadata:
-            name: dns-technitium-cluster
-            namespace: test
-            labels:
-              app.kubernetes.io/instance: dns
-    asserts:
-      - failedTemplate:
-          errorMessage: managed clustering cannot be disabled while its StatefulSet exists; migrate members deliberately first
-
-  - it: renders a standalone Deployment when clustering is disabled
-    template: deployment.yaml
-    set:
-      cluster.enabled: false
-    asserts:
-      - hasDocuments:
-          count: 1
-      - isKind:
-          of: Deployment
-
-  - it: omits the StatefulSet when clustering is disabled
-    template: statefulset-managed.yaml
-    set:
-      cluster.enabled: false
-    asserts:
-      - hasDocuments:
-          count: 0
-
-  - it: requires native HTTPS for cluster members
-    template: deployment.yaml
+  - it: rejects config.webServiceEnableHttps set to false
     set:
       config.webServiceEnableHttps: false
+    asserts:
+      - failedTemplate:
+          errorMessage: clustering requires config.webServiceEnableHttps=true
+
+  - it: rejects config.webServiceEnableHttps set to "false"
+    set:
+      config.webServiceEnableHttps: "false"
     asserts:
       - failedTemplate:
           errorMessage: clustering requires config.webServiceEnableHttps=true

@@ -47,7 +47,7 @@ Expand the name of the chart.
 {{- end }}
 
 {{/*
-Create a default fully qualified app name. Managed mode reserves room for
+Create a default fully qualified app name. Reserve room for
 member resource suffixes and hashes long names to avoid collisions.
 */}}
 {{- define "technitium.fullname" -}}
@@ -62,7 +62,7 @@ member resource suffixes and hashes long names to avoid collisions.
 {{- $raw = printf "%s-%s" .Release.Name $name -}}
 {{- end }}
 {{- end }}
-{{- if and .Values.cluster.enabled (gt (len $raw) 44) -}}
+{{- if gt (len $raw) 44 -}}
 {{- printf "%s-%s" ($raw | trunc 35 | trimSuffix "-") ($raw | sha256sum | trunc 8) -}}
 {{- else -}}
 {{- $raw | trunc 63 | trimSuffix "-" -}}
@@ -71,15 +71,19 @@ member resource suffixes and hashes long names to avoid collisions.
 
 {{- define "technitium.managedValidate" -}}
 {{- $m := .Values.cluster | default dict -}}
-{{- if and (not $m.enabled) .Release.IsUpgrade -}}
-{{- range (lookup "apps/v1" "StatefulSet" .Release.Namespace "").items -}}
-{{- if eq (index (.metadata.labels | default dict) "app.kubernetes.io/instance") $.Release.Name -}}
-{{- fail "managed clustering cannot be disabled while its StatefulSet exists; migrate members deliberately first" -}}
+{{- range $field := list "bootstrap" "updateStrategy" -}}
+{{- if hasKey $.Values $field -}}{{ fail (printf "%s was removed in chart 2.0; all DNS servers use the native StatefulSet cluster" $field) }}{{- end -}}
 {{- end -}}
+{{- range $field := list "enabled" "managed" "autoJoin" "autoHttps" "primaryReleaseName" "frontService" "bootstrapHttp" "updateTargetOrdinal" -}}
+{{- if hasKey $m $field -}}{{ fail (printf "cluster.%s was removed in chart 2.0; configure the native cluster directly" $field) }}{{- end -}}
 {{- end -}}
+{{- range $field := list "enabled" "existingClaim" "emptyDir" -}}
+{{- if hasKey ($.Values.persistence | default dict) $field -}}{{ fail (printf "persistence.%s was removed in chart 2.0; each StatefulSet member always has its own retained PVC" $field) }}{{- end -}}
 {{- end -}}
-{{- if $m.enabled -}}
-{{- if not .Values.config.webServiceEnableHttps -}}{{ fail "clustering requires config.webServiceEnableHttps=true" }}{{- end -}}
+{{- if hasKey .Values.config "dnsDomain" -}}{{ fail "config.dnsDomain was removed in chart 2.0; member identities are derived from cluster.domain" }}{{- end -}}
+{{- $_ := required "cluster.domain is required" $m.domain -}}
+{{- if not $m.podNetworks -}}{{ fail "cluster.podNetworks is required" }}{{- end -}}
+{{- if not (and (kindIs "bool" .Values.config.webServiceEnableHttps) .Values.config.webServiceEnableHttps) -}}{{ fail "clustering requires config.webServiceEnableHttps=true" }}{{- end -}}
 {{- $tls := $m.tls | default dict -}}
 {{- if not (kindIs "map" $tls) -}}{{ fail "cluster.tls must be a map" }}{{- end -}}
 {{- if and (hasKey $tls "verify") (not (kindIs "bool" $tls.verify)) -}}{{ fail "cluster.tls.verify must be a boolean" }}{{- end -}}
@@ -107,12 +111,7 @@ member resource suffixes and hashes long names to avoid collisions.
 {{- if not (regexMatch "^[a-zA-Z0-9._-]+$" (toString ($cert.passwordKey | default "password"))) -}}{{ fail "serverCertificate.passwordKey must be a valid Secret key" }}{{- end -}}
 {{- end -}}
 {{- end -}}
-{{- if and (hasKey $m "bootstrapHttp") (not (kindIs "bool" $m.bootstrapHttp)) -}}{{ fail "cluster.bootstrapHttp must be a boolean" }}{{- end -}}
-{{- if and .Values.bootstrap.enabled (or .Values.bootstrap.zones .Values.bootstrap.reverseZones) -}}{{ fail "bootstrap zones are not supported in managed mode; enroll zones after the cluster is verified" }}{{- end -}}
-{{- if ne (include "technitium.persistenceEnabled" .) "true" -}}{{ fail "cluster requires persistence.enabled=true" }}{{- end -}}
-{{- if (.Values.persistence | default dict).existingClaim -}}{{ fail "cluster cannot use persistence.existingClaim; each StatefulSet member needs its own claim" }}{{- end -}}
 {{- if not (regexMatch "^[0-9]$" (toString $m.secondaries)) -}}{{ fail "cluster.secondaries must be an integer from 0 to 9" }}{{- end -}}
-{{- end -}}
 {{- end -}}
 
 {{- define "technitium.managedMemberName" -}}
@@ -215,33 +214,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 Cluster domain label. The observer owns the primary role label on member Pods.
 */}}
 {{- define "technitium.clusterLabels" -}}
-{{- if .Values.cluster.enabled }}
-{{- $domain := required "cluster.domain is required when cluster.enabled" .Values.cluster.domain }}
+{{- $domain := required "cluster.domain is required" .Values.cluster.domain }}
 technitium.io/cluster-domain: {{ $domain | replace "." "-" | trunc 63 | trimSuffix "-" | quote }}
-{{- end }}
-{{- end }}
-
-{{/*
-Persistence toggle (issue #43). `persistence` defaults to `{}`, so an unset
-`enabled` means true; only an explicit `false` turns the PVC off. Returns
-"true" or "".
-*/}}
-{{- define "technitium.persistenceEnabled" -}}
-{{- $p := .Values.persistence | default dict -}}
-{{- if or (not (hasKey $p "enabled")) $p.enabled -}}
-true
-{{- end -}}
-{{- end }}
-
-{{/*
-Zone bootstrap sidecar toggle (issue #43): on when bootstrap.enabled and at
-least one zone is listed, for standalone servers only. Returns "true" or "".
-*/}}
-{{- define "technitium.bootstrapEnabled" -}}
-{{- $b := .Values.bootstrap | default dict -}}
-{{- if and $b.enabled (or $b.zones $b.reverseZones) (not .Values.cluster.enabled) -}}
-true
-{{- end -}}
 {{- end }}
 
 {{/*

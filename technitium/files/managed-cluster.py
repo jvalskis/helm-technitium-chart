@@ -66,12 +66,10 @@ def run(env):
     for ordinal in range(int(env["SECONDARIES"]) + 1):
         service = env["BOOTSTRAP_MEMBER_SERVICE"] if ordinal == 0 else f"{base}-{ordinal}-web"
         ip = deadline.retry(lambda: resolve(f"{service}.{namespace}.svc"))
-        # This explicit migration override applies only to ordinal zero. Never downgrade on failure.
-        use_http = ordinal == 0 and env.get("BOOTSTRAP_HTTP", "false") == "true"
         expected = f"{base}-{ordinal}.{domain}"
-        client = TechnitiumClient(ip, env["HTTP_PORT"] if use_http else env["HTTPS_PORT"],
+        client = TechnitiumClient(ip, env["HTTPS_PORT"],
                                   env["ADMIN_USER"], env["ADMIN_PASSWORD"],
-                                  totp=env.get("PRIMARY_TOTP", ""), scheme="http" if use_http else "https",
+                                  totp=env.get("PRIMARY_TOTP", ""),
                                   verify_tls=verify_tls, ca_file=env.get("CA_FILE"), server_name=expected)
         observed = deadline.retry(lambda: client.state(deadline))
         check_domain(observed, expected, bootstrap_name, domain)

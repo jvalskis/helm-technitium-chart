@@ -152,7 +152,7 @@ class HookRegressions(unittest.TestCase):
         self.run_hook(fake, {'ALLOW_INITIALIZE': 'true'})
         self.assertEqual(fake.ready, [True])
 
-    def test_http_override_is_explicit_and_only_applies_to_ordinal_zero(self):
+    def test_all_members_use_https(self):
         fake = fixtures.FakeApis(count=1, initialized=True)
         original, schemes = fake.urlopen, []
         def record(request, **kwargs):
@@ -160,8 +160,8 @@ class HookRegressions(unittest.TestCase):
             schemes.append((url.hostname, url.scheme))
             return original(request, **kwargs)
         fake.urlopen = record
-        self.run_hook(fake, {'BOOTSTRAP_HTTP': 'true'})
-        self.assertEqual({scheme for ip, scheme in schemes if ip == fake.ips[0]}, {'http'})
+        self.run_hook(fake)
+        self.assertEqual({scheme for ip, scheme in schemes if ip == fake.ips[0]}, {'https'})
         self.assertEqual({scheme for ip, scheme in schemes if ip == fake.ips[1]}, {'https'})
 
 

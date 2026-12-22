@@ -144,9 +144,9 @@ class Deadline:
 
 
 class TechnitiumClient:
-    def __init__(self, ip, port, username, password="", *, token="", totp="", scheme="https",
+    def __init__(self, ip, port, username, password="", *, token="", totp="",
                  verify_tls=True, ca_file=None, server_name=None):
-        self.base = f"{scheme}://{ip}:{port}"
+        self.base = f"https://{ip}:{port}"
         self.username, self.password, self.totp = username, password, totp
         self.token, self.fixed_token = token, bool(token)
         self.server_name = server_name

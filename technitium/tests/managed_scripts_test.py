@@ -163,7 +163,6 @@ class ManagedScriptsTests(unittest.TestCase):
             "ADMIN_PASSWORD": "synthetic-only",
             "PRIMARY_TOTP": "",
             "POD_NETWORKS": "10.244.0.0/16",
-            "HTTP_PORT": "5380",
             "HTTPS_PORT": "53443",
             "ALLOW_INITIALIZE": "false",
         }
@@ -204,7 +203,7 @@ class ManagedScriptsTests(unittest.TestCase):
     def mutations(self, fake):
         return [path for _, path, _ in fake.calls if path.startswith("/api/admin/cluster/init")]
 
-    def test_guard_allows_fresh_install_or_standalone_transition(self):
+    def test_guard_allows_fresh_install(self):
         fake = FakeApis(count=0)
         self.run_script("managed-guard.py", fake)
         self.assertEqual(len(fake.calls), 1)

@@ -39,10 +39,8 @@ spec:
   type: {{ .Values.service.web.type | default "ClusterIP" }}
   selector:
     {{- include "technitium.selectorLabels" . | nindent 4 }}
-    {{- if .Values.cluster.enabled }}
     app.kubernetes.io/component: cluster-member
     technitium.io/cluster-role: primary
-    {{- end }}
   ports:
     - name: web-ui-http
       port: {{ .Values.ports.webHttp | default 5380 }}
@@ -66,7 +64,6 @@ spec:
       targetPort: doh-proxy
       protocol: TCP
     {{- end }}
-    {{- if .Values.cluster.enabled }}
     # DNS UPDATE requests must reach the observed primary.
     - name: dns-udp
       port: 53
@@ -76,7 +73,6 @@ spec:
       port: 53
       targetPort: dns-tcp
       protocol: TCP
-    {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -99,9 +95,7 @@ spec:
   {{- end }}
   selector:
     {{- include "technitium.selectorLabels" . | nindent 4 }}
-    {{- if .Values.cluster.enabled }}
     app.kubernetes.io/component: cluster-member
-    {{- end }}
   ports:
     - name: dns-udp
       port: 53

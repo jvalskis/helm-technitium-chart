@@ -20,25 +20,18 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */}}
-{{- if .Values.cluster.enabled -}}
+{{- include "technitium.managedValidate" . -}}
 {{- $tls := .Values.cluster.tls | default dict -}}
 {{- $cert := $tls.serverCertificate | default dict -}}
 {{- $certMount := "" -}}
 {{- if $cert.secretName -}}{{- $certMount = include "technitium.managedServerCertificateMount" . -}}{{- end -}}
-{{- $deployment := include "technitium.primaryDeployment" . | fromYaml -}}
-{{- $pod := deepCopy $deployment.spec.template -}}
+{{- $pod := include "technitium.memberPod" . | fromYaml -}}
 {{- $_ := set $pod.metadata.labels "app.kubernetes.io/component" "cluster-member" -}}
-{{- if $pod.metadata.annotations -}}
-{{- $_ := unset $pod.metadata.annotations "checksum/bootstrap" -}}
-{{- end -}}
 {{- $containers := list -}}
 {{- range $container := $pod.spec.containers -}}
   {{- if eq $container.name "technitium-dns-server" -}}
     {{- $env := list (dict "name" "POD_NAME" "valueFrom" (dict "fieldRef" (dict "fieldPath" "metadata.name"))) -}}
     {{- range $item := $container.env -}}
-      {{- if eq $item.name "DNS_SERVER_DOMAIN" -}}
-        {{- $item = dict "name" "DNS_SERVER_DOMAIN" "value" (printf "$(POD_NAME).%s" $.Values.cluster.domain) -}}
-      {{- end -}}
       {{- $env = append $env $item -}}
     {{- end -}}
     {{- if or $tls.caSecretName $tls.caConfigMapName -}}
@@ -101,4 +94,3 @@ spec:
         {{- with $p.storageClass }}
         storageClassName: {{ . | quote }}
         {{- end }}
-{{- end }}
