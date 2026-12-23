@@ -22,7 +22,7 @@ OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */}}
 {{- $name := printf "%s-primary-observer" (include "technitium.fullname" .) -}}
 {{- $observer := .Values.cluster.roleObserver | default dict -}}
-{{- $image := .Values.cluster.jobImage -}}
+{{- $image := $observer.image -}}
 {{- $secretName := $observer.secretName | default (include "technitium.adminSecretName" .) -}}
 {{- $passwordKey := $observer.passwordKey | default (include "technitium.adminPasswordKey" .) -}}
 {{- $username := $observer.username | default (.Values.cluster.adminUsername | default "admin") -}}
@@ -59,7 +59,7 @@ rules:
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
     resourceNames: [{{ $name }}]
-    verbs: [get, patch]
+    verbs: [get, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -75,20 +75,6 @@ roleRef:
   kind: Role
   name: {{ $name }}
   apiGroup: rbac.authorization.k8s.io
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ $name }}
-  labels:
-    {{- include "technitium.labels" . | nindent 4 }}
-data:
-  managed_api.py: |
-    {{- .Files.Get "files/managed_api.py" | nindent 4 }}
-  managed_leader.py: |
-    {{- .Files.Get "files/managed_leader.py" | nindent 4 }}
-  controller.py: |
-    {{- .Files.Get "files/managed-primary-controller.py" | nindent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -109,8 +95,6 @@ spec:
       labels:
         {{- include "technitium.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: primary-observer
-      annotations:
-        checksum/controller: {{ printf "%s%s%s" (.Files.Get "files/managed-primary-controller.py") (.Files.Get "files/managed_api.py") (.Files.Get "files/managed_leader.py") | sha256sum }}
     spec:
       serviceAccountName: {{ $name }}
       securityContext:
@@ -121,9 +105,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: observer
-          image: "{{ $image.repository }}:{{ $image.tag }}"
+          image: "{{ $image.repository }}:{{ $image.tag | default .Chart.Version }}"
           imagePullPolicy: {{ $image.pullPolicy | default "IfNotPresent" }}
-          command: [python, /scripts/controller.py]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -135,8 +118,6 @@ spec:
           {{- end }}
           env:
             {{- include "technitium.managedTlsEnv" . | nindent 12 }}
-            - name: PYTHONDONTWRITEBYTECODE
-              value: "1"
             - name: NAMESPACE
               valueFrom:
                 fieldRef:
@@ -165,17 +146,11 @@ spec:
               value: {{ $poll | quote }}
           volumeMounts:
             {{- include "technitium.managedCaMount" . | nindent 12 }}
-            - name: scripts
-              mountPath: /scripts
-              readOnly: true
             - name: credentials
               mountPath: /credentials
               readOnly: true
       volumes:
         {{- include "technitium.managedCaVolume" . | nindent 8 }}
-        - name: scripts
-          configMap:
-            name: {{ $name }}
         - name: credentials
           secret:
             secretName: {{ $secretName | quote }}

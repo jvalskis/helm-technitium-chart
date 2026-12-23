@@ -1,0 +1,9 @@
+# Only observer build inputs enter the Docker context.
+**
+!observer/
+!observer/**/
+!observer/**/*.go
+!observer/go.mod
+!observer/go.sum
+!observer/Dockerfile
+!LICENSE

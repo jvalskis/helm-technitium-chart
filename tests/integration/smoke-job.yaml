@@ -1,0 +1,64 @@
+# Disposable CI fixture; never install in a deployment namespace.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: smoke-check
+  namespace: technitium-smoke
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 100
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: python:3.12-alpine
+          command: [python, -B, /scripts/smoke.py]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: SECONDARIES
+              value: "0"
+            - name: MEMBER_BASE
+              value: technitium-test-release-cluster
+            - name: CLUSTER_DOMAIN
+              value: cluster.example.test
+            - name: HTTPS_PORT
+              value: "53443"
+            - name: OBSERVER_USER
+              value: admin
+            - name: VERIFY_TLS
+              value: "false"
+            - name: PASSWORD_FILE
+              value: /credentials/password
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: credentials
+              mountPath: /credentials
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: smoke-check
+        - name: credentials
+          secret:
+            secretName: technitium-test-release-admin
+            items:
+              - key: password
+                path: password

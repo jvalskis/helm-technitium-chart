@@ -1,4 +1,4 @@
-"""One-member kind smoke check, executed inside the synthetic observer Pod."""
+"""One-member kind smoke check, executed in a disposable Python Job."""
 
 import os
 from pathlib import Path

@@ -150,15 +150,18 @@ hooks; a render-only deployment is insufficient.
 | `cluster.tls.serverCertificate.key` | `keystore.p12` | PKCS#12 data key in the server Secret. |
 | `cluster.tls.serverCertificate.passwordSecretName` | `""` | Optional certificate-password Secret; cannot be combined with a literal certificate password. |
 | `cluster.tls.serverCertificate.passwordKey` | `password` | Password data key in that Secret. |
+| `cluster.roleObserver.image.repository` | `ghcr.io/jvalskis/helm-technitium-chart/primary-observer` | Go observer image, published for linux/amd64 and linux/arm64. |
+| `cluster.roleObserver.image.tag` | `""` | Empty uses the chart version, independently of appVersion. |
+| `cluster.roleObserver.image.pullPolicy` | `IfNotPresent` | Observer image pull policy. |
 | `cluster.roleObserver.pollSeconds` | `10` | Primary observation interval; integer from 5 through 300 seconds. |
 | `cluster.roleObserver.secretName` | `""` | Observer credential Secret; empty reuses the administrator Secret. |
 | `cluster.roleObserver.passwordKey` | `""` | Observer password key; empty reuses the administrator password key. |
 | `cluster.roleObserver.username` | `""` | Observer username; empty uses cluster.adminUsername. |
 | `cluster.roleObserver.tokenKey` | `""` | Optional bearer-token key in roleObserver.secretName; replaces password login. |
 | `cluster.roleObserver.resources` | `10m/32Mi` requests; `100m/128Mi` limits | Observer requests and limits, independent of DNS container resources. |
-| `cluster.jobImage.repository` | `python` | Image for Python hooks and the observer. |
-| `cluster.jobImage.tag` | `3.12-alpine` | Python hook/observer image tag. |
-| `cluster.jobImage.pullPolicy` | `IfNotPresent` | Hook/observer image pull policy. |
+| `cluster.jobImage.repository` | `python` | Image for the Python cluster hooks. |
+| `cluster.jobImage.tag` | `3.12-alpine` | Python hook image tag. |
+| `cluster.jobImage.pullPolicy` | `IfNotPresent` | Hook image pull policy. |
 
 ## Administrator access
 

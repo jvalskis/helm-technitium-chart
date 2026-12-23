@@ -48,12 +48,27 @@ jobs:
   Lint_and_Test:
     name: Lint & Test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: observer/go.mod
+          cache-dependency-path: observer/go.sum
+
+      - name: Observer tests
+        working-directory: observer
+        run: |
+          go test -race ./...
+          go vet ./...
+
+      - name: Build observer image
+        run: docker build --file observer/Dockerfile --tag technitium-primary-observer:ci .
 
       - name: Set up Helm
         uses: azure/setup-helm@v4
@@ -81,6 +96,11 @@ jobs:
 
       - name: Create kind cluster
         uses: helm/kind-action@v1.10.0
+        with:
+          cluster_name: technitium-chart-tests
+
+      - name: Load observer image into kind
+        run: kind load docker-image technitium-primary-observer:ci --name technitium-chart-tests
 
       - name: Install one-member native cluster
         id: smoke
@@ -89,7 +109,10 @@ jobs:
           helm install technitium-test-release technitium/ \
             --namespace technitium-smoke --create-namespace \
             --values technitium/ci/cluster-managed.yaml \
-            --set cluster.secondaries=0 --wait --timeout 5m
+            --set cluster.secondaries=0 \
+            --set cluster.roleObserver.image.repository=technitium-primary-observer \
+            --set cluster.roleObserver.image.tag=ci \
+            --set cluster.roleObserver.image.pullPolicy=Never --wait --timeout 5m
           kubectl --namespace technitium-smoke wait --for=condition=Ready \
             --timeout=120s pod/technitium-test-release-cluster-0
           kubectl --namespace technitium-smoke rollout status \
@@ -97,9 +120,13 @@ jobs:
           kubectl --namespace technitium-smoke wait \
             --for='jsonpath={.metadata.labels.technitium\.io/cluster-role}=primary' \
             --timeout=120s pod/technitium-test-release-cluster-0
-          kubectl --namespace technitium-smoke exec -i \
-            deployment/technitium-test-release-primary-observer -- \
-            python - < tests/integration/smoke.py
+          kubectl --namespace technitium-smoke create configmap smoke-check \
+            --from-file=tests/integration/smoke.py \
+            --from-file=technitium/files/managed_api.py
+          kubectl apply --filename tests/integration/smoke-job.yaml
+          kubectl --namespace technitium-smoke wait --for=condition=Complete \
+            --timeout=120s job/smoke-check
+          kubectl --namespace technitium-smoke logs job/smoke-check
 
       - name: Collect smoke-test diagnostics
         if: failure() && steps.smoke.outcome == 'failure'
@@ -110,3 +137,4 @@ jobs:
             statefulset/technitium-test-release-cluster --all-containers --tail=100 || true
           kubectl --namespace technitium-smoke logs \
             deployment/technitium-test-release-primary-observer --tail=100 || true
+          kubectl --namespace technitium-smoke logs job/smoke-check --tail=100 || true

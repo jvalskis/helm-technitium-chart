@@ -274,6 +274,11 @@ cluster:
   # A dedicated read-only cluster-state credential is recommended. Empty
   # secretName/passwordKey reuse the chart administrator Secret and key.
   roleObserver:
+    image:
+      repository: ghcr.io/jvalskis/helm-technitium-chart/primary-observer
+      # Empty follows the chart version, independently of appVersion.
+      tag: ""
+      pullPolicy: IfNotPresent
     pollSeconds: 10
     secretName: ""
     passwordKey: ""
@@ -289,7 +294,7 @@ cluster:
       limits:
         cpu: 100m
         memory: 128Mi
-  # Python image for the cluster hooks and primary observer.
+  # Python image for the cluster setup and upgrade hooks.
   jobImage:
     repository: python
     tag: 3.12-alpine
