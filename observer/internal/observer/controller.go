@@ -125,19 +125,27 @@ func (c *Controller) Observe(ctx context.Context) (string, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
+	var ambiguousPrimary bool
 	for i, err := range results {
+		if errors.Is(err, errAmbiguousPrimary) {
+			ambiguousPrimary = true
+		}
 		message := ""
 		if err != nil {
 			message = err.Error()
 		}
 		if message != c.lastMemberError[i] {
 			if err != nil {
-				c.Log.Warn("member observation unavailable", "member", c.Config.PodName(i), "error", message)
+				c.Log.Warn("member observation failed", "member", c.Config.PodName(i), "error", message)
 			} else {
 				c.Log.Info("member observation recovered", "member", c.Config.PodName(i))
 			}
 			c.lastMemberError[i] = message
 		}
+	}
+	if ambiguousPrimary {
+		// A member reported conflicting leadership. Reconcile an empty route.
+		return "", nil
 	}
 	return ChoosePrimary(c.Config, states, ips), nil
 }

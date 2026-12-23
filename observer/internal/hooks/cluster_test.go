@@ -264,6 +264,25 @@ func TestInvalidSavedStateIsRejectedBeforeMutation(t *testing.T) {
 	}
 }
 
+func TestExpansionRejectsDisagreementAboutThirdMemberBeforeWriting(t *testing.T) {
+	api, cluster := fixture(4, 3)
+	api.stateChange = func(ordinal int, state map[string]any) {
+		if ordinal == 1 {
+			// Only member 1's view of member 2 is stale during discovery.
+			state["clusterNodes"].([]map[string]any)[2]["id"] = 999
+			api.stateChange = nil
+		}
+	}
+
+	err := cluster.Run(context.Background())
+	for _, write := range api.calls {
+		t.Errorf("unexpected write to %s on member %d", write.path, write.ordinal)
+	}
+	if err == nil || !strings.Contains(err.Error(), "conflicts with the current primary's membership") {
+		t.Fatalf("expected a membership conflict before expansion, got %v", err)
+	}
+}
+
 func TestPromotedPrimaryReceivesSettings(t *testing.T) {
 	a, c := fixture(2, 2)
 	a.primary = 1

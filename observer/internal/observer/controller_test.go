@@ -5,6 +5,7 @@ package observer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -247,6 +248,53 @@ func observedFixture(t *testing.T) (Config, *testKube, *Controller) {
 	controller := newTestController(t, c, k)
 	controller.Resolver = fixedResolver{}
 	return c, k, controller
+}
+
+func TestObserveWithTwoAgreeingMembers(t *testing.T) {
+	cfg := testConfig()
+	cfg.TokenAuth = true
+	cfg.CredentialFile = filepath.Join(t.TempDir(), "credential")
+	if err := os.WriteFile(cfg.CredentialFile, []byte("synthetic-token"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{cfg.MemberName(0), cfg.MemberName(1), cfg.MemberName(2)}
+	for _, test := range []struct {
+		name        string
+		thirdRoles  []string
+		wantPrimary string
+	}{
+		{"third member unreachable", nil, cfg.PodName(0)},
+		{"third member reports zero primaries", []string{"Secondary", "Secondary", "Secondary"}, ""},
+		{"third member reports two primaries", []string{"Primary", "Primary", "Secondary"}, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config, _ := tlsFixture(t, cfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ordinal := slices.Index(names, r.TLS.ServerName)
+				switch ordinal {
+				case 0, 1:
+					okState(w, cfg, ordinal)
+				case 2:
+					if test.thirdRoles == nil {
+						panic(http.ErrAbortHandler) // Drop the connection without a state response.
+					}
+					state := testState(cfg, ordinal, 0, []int{0, 1, 2}, []string{"127.0.0.1", "127.0.0.1", "127.0.0.1"})
+					for i, role := range test.thirdRoles {
+						state.Nodes[i].Role = role
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "response": json.RawMessage(stateJSON(state))})
+				default:
+					t.Errorf("unexpected peer %q", r.TLS.ServerName)
+				}
+			}), names, false)
+			controller := NewController(config, nil, nil, quietLog())
+			controller.Resolver = fixedResolver{}
+			defer controller.closeClients()
+			got, err := controller.Observe(t.Context())
+			if err != nil || got != test.wantPrimary {
+				t.Fatalf("Observe returned (%q, %v), want (%q, nil)", got, err, test.wantPrimary)
+			}
+		})
+	}
 }
 
 func TestObservationAndCredentialRotation(t *testing.T) {

@@ -230,11 +230,8 @@ func (c *Cluster) Run(ctx context.Context) error {
 			if err := check(m.state, m.name); err != nil {
 				return err
 			}
-			if !sameNode(m.state.Member(m.name), saved) {
+			if saved == nil || !observer.EqualNodes(m.state.Nodes, activeState.Nodes) {
 				return fmt.Errorf("member %s conflicts with the current primary's membership", m.name)
-			}
-			if !sameNode(m.state.Member(primary.Name), primary) {
-				return fmt.Errorf("member %s disagrees about the current primary", m.name)
 			}
 			if !slices.Contains(saved.Addresses, m.ip) {
 				return fmt.Errorf("member %s has a different saved peer address", m.name)
@@ -290,7 +287,7 @@ func (c *Cluster) Run(ctx context.Context) error {
 			if err := check(s, m.name); err != nil {
 				return false, err
 			}
-			return slices.EqualFunc(s.Nodes, final.Nodes, func(a, b observer.Node) bool { return sameNode(&a, &b) }), nil
+			return observer.EqualNodes(s.Nodes, final.Nodes), nil
 		})
 		if err != nil {
 			return err

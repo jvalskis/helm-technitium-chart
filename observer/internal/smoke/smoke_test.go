@@ -39,6 +39,12 @@ func TestAuthoritativeSOAValidation(t *testing.T) {
 		{"missing question", func(m *dnsmessage.Message) { m.Questions = nil }, false},
 		{"wrong question", func(m *dnsmessage.Message) { m.Questions[0].Type = dnsmessage.TypeA }, false},
 		{"wrong class", func(m *dnsmessage.Message) { m.Answers[0].Header.Class = dnsmessage.ClassCHAOS }, false},
+		{"wrong owner", func(m *dnsmessage.Message) {
+			m.Answers[0].Header.Name = dnsmessage.MustNewName("other.example.test.")
+		}, false},
+		{"mixed-case owner", func(m *dnsmessage.Message) {
+			m.Answers[0].Header.Name = dnsmessage.MustNewName("Smoke.Example.TEST.")
+		}, true},
 		{"missing answer", func(m *dnsmessage.Message) { m.Answers = nil }, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {

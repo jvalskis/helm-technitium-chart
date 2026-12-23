@@ -94,15 +94,24 @@ func validateSOA(response []byte, zone string) error {
 	if err := answer.Unpack(response); err != nil {
 		return errors.New("invalid DNS response")
 	}
-	if answer.ID != 0xD150 || !answer.Response || !answer.Authoritative || answer.Truncated || answer.RCode != dnsmessage.RCodeSuccess || len(answer.Questions) != 1 || answer.Questions[0].Name.String() != zone+"." || answer.Questions[0].Type != dnsmessage.TypeSOA || answer.Questions[0].Class != dnsmessage.ClassINET {
+	zoneName := zone + "."
+	matchesZone := func(name dnsmessage.Name) bool {
+		// The generated zone is ASCII. Equal byte lengths exclude Unicode case-fold equivalents.
+		return int(name.Length) == len(zoneName) && strings.EqualFold(name.String(), zoneName)
+	}
+	if answer.ID != 0xD150 || !answer.Response || !answer.Authoritative || answer.Truncated || answer.RCode != dnsmessage.RCodeSuccess || len(answer.Questions) != 1 {
 		return errors.New("DNS did not return an authoritative successful SOA answer")
 	}
+	question := answer.Questions[0]
+	if !matchesZone(question.Name) || question.Type != dnsmessage.TypeSOA || question.Class != dnsmessage.ClassINET {
+		return errors.New("DNS response does not match the SOA question")
+	}
 	for _, record := range answer.Answers {
-		if _, ok := record.Body.(*dnsmessage.SOAResource); ok && record.Header.Class == dnsmessage.ClassINET {
+		if _, ok := record.Body.(*dnsmessage.SOAResource); ok && record.Header.Class == dnsmessage.ClassINET && matchesZone(record.Header.Name) {
 			return nil
 		}
 	}
-	return errors.New("DNS response contains no SOA record")
+	return fmt.Errorf("DNS response contains no IN-class SOA record for %s", zoneName)
 }
 
 func Run(ctx context.Context, getenv func(string) string, log *slog.Logger) (err error) {
