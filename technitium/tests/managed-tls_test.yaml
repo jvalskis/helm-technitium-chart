@@ -29,9 +29,23 @@ release:
 values:
   - ../ci/required-values.yaml
 tests:
+  - it: keeps verified hook defaults when TLS settings are explicitly omitted
+    template: managed-hook.yaml
+    documentIndex: 4
+    set:
+      cluster.tls: null
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: VERIFY_TLS
+            value: "true"
+      - notExists:
+          path: spec.template.spec.volumes
+
   - it: validates coordinator certificates by default
     template: managed-hook.yaml
-    documentIndex: 5
+    documentIndex: 4
     set: &managed
       config.webServiceEnableHttps: true
       cluster.domain: cluster.example.test
@@ -58,7 +72,7 @@ tests:
 
   - it: mounts the specified CA key for the coordinator
     template: managed-hook.yaml
-    documentIndex: 5
+    documentIndex: 4
     set: &withCa
       <<: *managed
       cluster.tls.caSecretName: local-pki-ca
@@ -142,7 +156,7 @@ tests:
 
   - it: mounts a CA bundle ConfigMap for the coordinator
     template: managed-hook.yaml
-    documentIndex: 5
+    documentIndex: 4
     set: &withCaConfigMap
       <<: *managed
       cluster.tls.caConfigMapName: astralas-lan
@@ -264,7 +278,7 @@ tests:
 
   - it: keeps the server private key out of the coordinator
     template: managed-hook.yaml
-    documentIndex: 5
+    documentIndex: 4
     set: *withServerCertificate
     asserts:
       - notExists:

@@ -61,13 +61,13 @@ jobs:
           go-version-file: observer/go.mod
           cache-dependency-path: observer/go.sum
 
-      - name: Observer tests
+      - name: Go tests
         working-directory: observer
         run: |
           go test -race ./...
           go vet ./...
 
-      - name: Build observer image
+      - name: Build cluster agent image
         run: docker build --file observer/Dockerfile --tag technitium-primary-observer:ci .
 
       - name: Set up Helm
@@ -91,9 +91,6 @@ jobs:
       - name: Chart unit tests
         run: helm unittest technitium
 
-      - name: Managed Python API and TLS tests
-        run: python3 -m unittest discover -s technitium/tests -p 'managed_*_test.py'
-
       - name: Create kind cluster
         uses: helm/kind-action@v1.10.0
         with:
@@ -112,7 +109,10 @@ jobs:
             --set cluster.secondaries=0 \
             --set cluster.roleObserver.image.repository=technitium-primary-observer \
             --set cluster.roleObserver.image.tag=ci \
-            --set cluster.roleObserver.image.pullPolicy=Never --wait --timeout 5m
+            --set cluster.roleObserver.image.pullPolicy=Never \
+            --set cluster.hookImage.repository=technitium-primary-observer \
+            --set cluster.hookImage.tag=ci \
+            --set cluster.hookImage.pullPolicy=Never --wait --timeout 5m
           kubectl --namespace technitium-smoke wait --for=condition=Ready \
             --timeout=120s pod/technitium-test-release-cluster-0
           kubectl --namespace technitium-smoke rollout status \
@@ -120,9 +120,6 @@ jobs:
           kubectl --namespace technitium-smoke wait \
             --for='jsonpath={.metadata.labels.technitium\.io/cluster-role}=primary' \
             --timeout=120s pod/technitium-test-release-cluster-0
-          kubectl --namespace technitium-smoke create configmap smoke-check \
-            --from-file=tests/integration/smoke.py \
-            --from-file=technitium/files/managed_api.py
           kubectl apply --filename tests/integration/smoke-job.yaml
           kubectl --namespace technitium-smoke wait --for=condition=Complete \
             --timeout=120s job/smoke-check
