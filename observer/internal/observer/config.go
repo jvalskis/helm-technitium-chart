@@ -12,7 +12,7 @@ import (
 // Config preserves the chart's existing observer environment interface.
 type Config struct {
 	Namespace, ReleaseName, MemberBase, Domain, LeaseName, PodUID string
-	Username, CredentialFile, CAFile                              string
+	Username, CredentialFile, CAFile, TOTP                        string
 	Members, Port                                                 int
 	TokenAuth, VerifyTLS                                          bool
 	PollInterval, RequestTimeout, ObservationTimeout              time.Duration

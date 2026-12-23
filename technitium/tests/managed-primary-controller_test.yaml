@@ -41,13 +41,13 @@ tests:
       - notExists:
           path: spec.template.spec.volumes[?(@.name == 'scripts')]
 
-  - it: overrides the observer image independently of the Python hooks
+  - it: overrides the observer image independently of the Go hooks
     documentIndex: 3
     set:
       cluster.roleObserver.image.repository: registry.example.test/observer
       cluster.roleObserver.image.tag: test-build
       cluster.roleObserver.image.pullPolicy: Never
-      cluster.jobImage.repository: python-custom
+      cluster.hookImage.repository: registry.example.test/hooks
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
