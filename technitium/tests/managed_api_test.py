@@ -103,7 +103,7 @@ class ClientTests(unittest.TestCase):
     def test_scripts_are_safe_to_import_without_environment_or_network(self):
         with mock.patch.dict(api.os.environ, {}, clear=True), \
              mock.patch.object(api, 'open_request', side_effect=AssertionError('unexpected network')):
-            for name in ('managed-guard.py', 'managed-cluster.py', 'managed-primary-controller.py'):
+            for name in ('managed-guard.py', 'managed-cluster.py'):
                 self.assertIn('main', runpy.run_path(str(FILES / name)))
 
 

@@ -26,9 +26,38 @@ values:
 release:
   name: dns
   namespace: test
+chart:
+  version: 9.8.7
+  appVersion: "15.6.2"
 tests:
+  - it: uses the Go image versioned with the chart
+    documentIndex: 3
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/jvalskis/helm-technitium-chart/primary-observer:9.8.7
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - notExists:
+          path: spec.template.spec.volumes[?(@.name == 'scripts')]
+
+  - it: overrides the observer image independently of the Python hooks
+    documentIndex: 3
+    set:
+      cluster.roleObserver.image.repository: registry.example.test/observer
+      cluster.roleObserver.image.tag: test-build
+      cluster.roleObserver.image.pullPolicy: Never
+      cluster.jobImage.repository: python-custom
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.test/observer:test-build
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Never
+
   - it: creates a single observer with Recreate upgrades
-    documentIndex: 4
+    documentIndex: 3
     asserts:
       - equal:
           path: metadata.name
@@ -47,7 +76,7 @@ tests:
           value: dns-technitium-admin
 
   - it: preserves the default observer resources
-    documentIndex: 4
+    documentIndex: 3
     asserts:
       - equal:
           path: spec.template.spec.containers[0].resources
@@ -60,7 +89,7 @@ tests:
               memory: 128Mi
 
   - it: preserves other defaults when only the CPU request is overridden
-    documentIndex: 4
+    documentIndex: 3
     set:
       cluster.roleObserver.resources.requests.cpu: 30m
     asserts:
@@ -75,7 +104,7 @@ tests:
               memory: 128Mi
 
   - it: accepts custom observer requests and limits
-    documentIndex: 4
+    documentIndex: 3
     set:
       cluster.roleObserver.resources:
         requests:
@@ -96,7 +125,7 @@ tests:
               memory: 256Mi
 
   - it: allows observer resources to be omitted explicitly
-    documentIndex: 4
+    documentIndex: 3
     set:
       cluster.roleObserver.resources: null
     asserts:
@@ -119,10 +148,10 @@ tests:
             - apiGroups: [coordination.k8s.io]
               resources: [leases]
               resourceNames: [dns-technitium-primary-observer]
-              verbs: [get, patch]
+              verbs: [get, update]
 
   - it: accepts a dedicated observer credential
-    documentIndex: 4
+    documentIndex: 3
     set:
       cluster.roleObserver.secretName: observer-secret
       cluster.roleObserver.passwordKey: observer-password
@@ -152,7 +181,7 @@ tests:
           errorMessage: cluster.roleObserver.pollSeconds must be an integer from 5 to 300
 
   - it: leaves Lease state owned by the observer
-    documentIndex: 5
+    documentIndex: 4
     asserts:
       - isKind:
           of: Lease
@@ -163,7 +192,7 @@ tests:
           path: spec
 
   - it: mounts a dedicated API token without password login
-    documentIndex: 4
+    documentIndex: 3
     set:
       cluster.roleObserver.secretName: observer-token
       cluster.roleObserver.tokenKey: api-token

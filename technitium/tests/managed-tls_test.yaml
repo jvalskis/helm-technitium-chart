@@ -47,7 +47,7 @@ tests:
 
   - it: validates observer certificates by default
     template: managed-primary-controller.yaml
-    documentIndex: 4
+    documentIndex: 3
     set: *managed
     asserts:
       - contains:
@@ -87,7 +87,7 @@ tests:
 
   - it: mounts the same CA bundle for the observer
     template: managed-primary-controller.yaml
-    documentIndex: 4
+    documentIndex: 3
     set: *withCa
     asserts:
       - contains:
@@ -120,7 +120,7 @@ tests:
 
   - it: permits an explicit self-signed test override
     template: managed-primary-controller.yaml
-    documentIndex: 4
+    documentIndex: 3
     set:
       <<: *managed
       cluster.tls.verify: false
@@ -167,7 +167,7 @@ tests:
 
   - it: uses a CA ConfigMap in the observer
     template: managed-primary-controller.yaml
-    documentIndex: 4
+    documentIndex: 3
     set: *withCaConfigMap
     asserts:
       - equal:
@@ -254,7 +254,7 @@ tests:
 
   - it: keeps the server private key out of the observer
     template: managed-primary-controller.yaml
-    documentIndex: 4
+    documentIndex: 3
     set: *withServerCertificate
     asserts:
       - notExists:

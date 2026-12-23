@@ -39,7 +39,7 @@ jobs:
   Release:
     name: Release
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     needs: Lint_Testing
     permissions:
       contents: write
@@ -67,6 +67,54 @@ jobs:
             exit 1
           fi
           printf 'version=%s\n' "$chart_version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set observer image name
+        id: observer
+        run: printf 'image=ghcr.io/%s/primary-observer\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish observer image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: observer/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.observer.outputs.image }}:${{ steps.chart.outputs.version }}
+          build-args: VERSION=${{ steps.chart.outputs.version }}
+          provenance: true
+          sbom: true
+
+      - name: Verify observer image is public
+        env:
+          OBSERVER_IMAGE: ${{ steps.observer.outputs.image }}
+          CHART_VERSION: ${{ steps.chart.outputs.version }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, os, urllib.parse, urllib.request
+          repository = os.environ["OBSERVER_IMAGE"].removeprefix("ghcr.io/")
+          query = urllib.parse.urlencode({"service": "ghcr.io", "scope": f"repository:{repository}:pull"})
+          try:
+              with urllib.request.urlopen(f"https://ghcr.io/token?{query}", timeout=30) as response:
+                  token = json.load(response)["token"]
+              request = urllib.request.Request(
+                  f"https://ghcr.io/v2/{repository}/manifests/{os.environ['CHART_VERSION']}",
+                  headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.oci.image.index.v1+json"},
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  json.load(response)
+          except Exception:
+              raise SystemExit("Observer image cannot be pulled anonymously. Set the GHCR primary-observer package visibility to public, then rerun this job.")
+          PYTHON
 
       - name: Package chart
         id: package
