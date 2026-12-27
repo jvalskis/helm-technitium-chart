@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 var (
@@ -26,12 +27,15 @@ var (
 	ErrRedirect    = errors.New("Technitium API redirects are not permitted")
 	ErrSession     = errors.New("Technitium session expired")
 	ErrCertificate = errors.New("peer TLS certificate verification failed")
+	ErrAPI         = errors.New("Technitium API rejected the operation")
 )
 
 type MemberClient struct {
 	http            *http.Client
 	base, username  string
 	password, token string
+	totp            string
+	timeout         time.Duration
 	fixedToken      bool
 	mu              sync.Mutex
 }
@@ -54,10 +58,10 @@ func NewMemberClient(c Config, ordinal int, ip, credential string) (*MemberClien
 		InsecureSkipVerify: !c.VerifyTLS, // Explicit chart opt-out, primarily for disposable fixtures.
 	}
 	client := &MemberClient{
-		http: &http.Client{Transport: transport, Timeout: c.RequestTimeout,
+		http: &http.Client{Transport: transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return ErrRedirect }},
 		base: "https://" + net.JoinHostPort(ip, strconv.Itoa(c.Port)), username: c.Username,
-		password: credential, fixedToken: c.TokenAuth,
+		password: credential, fixedToken: c.TokenAuth, totp: c.TOTP, timeout: c.RequestTimeout,
 	}
 	if c.TokenAuth {
 		client.password, client.token = "", credential
@@ -73,13 +77,19 @@ type apiResponse struct {
 	Response json.RawMessage `json:"response"`
 }
 
-func (c *MemberClient) request(ctx context.Context, path string, form url.Values, token string) (apiResponse, error) {
+func (c *MemberClient) request(ctx context.Context, path string, form url.Values, token string, timeout time.Duration) (apiResponse, error) {
+	requestCtx := ctx
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		requestCtx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 	method := http.MethodGet
 	var body io.Reader
 	if form != nil {
 		method, body = http.MethodPost, strings.NewReader(form.Encode())
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	req, err := http.NewRequestWithContext(requestCtx, method, c.base+path, body)
 	if err != nil {
 		return apiResponse{}, ErrTransport
 	}
@@ -108,7 +118,10 @@ func (c *MemberClient) request(ctx context.Context, path string, form url.Values
 		return apiResponse{}, ErrAuth
 	}
 	if response.StatusCode != http.StatusOK {
-		return apiResponse{}, ErrTransport
+		if response.StatusCode == 408 || response.StatusCode == 429 || response.StatusCode >= 500 {
+			return apiResponse{}, ErrTransport
+		}
+		return apiResponse{}, ErrAPI
 	}
 	payload, err := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
 	var result apiResponse
@@ -122,7 +135,10 @@ func (c *MemberClient) request(ctx context.Context, path string, form url.Values
 		if path == "/api/user/login" {
 			return apiResponse{}, ErrAuth
 		}
-		return apiResponse{}, ErrResponse
+		if result.Status == "" {
+			return apiResponse{}, ErrResponse
+		}
+		return apiResponse{}, ErrAPI
 	}
 	return result, nil
 }
@@ -134,9 +150,13 @@ func (c *MemberClient) login(ctx context.Context) error {
 	if c.fixedToken {
 		return ErrAuth
 	}
-	result, err := c.request(ctx, "/api/user/login", url.Values{
+	form := url.Values{
 		"user": {c.username}, "pass": {c.password}, "includeInfo": {"false"},
-	}, "")
+	}
+	if c.totp != "" {
+		form.Set("totp", c.totp)
+	}
+	result, err := c.request(ctx, "/api/user/login", form, "", c.timeout)
 	if err != nil {
 		return err
 	}
@@ -148,21 +168,34 @@ func (c *MemberClient) login(ctx context.Context) error {
 }
 
 func (c *MemberClient) State(ctx context.Context) (*State, error) {
+	data, err := c.Call(ctx, "/api/admin/cluster/state", nil, 0)
+	if err != nil {
+		return nil, err
+	}
+	return ParseState(data)
+}
+
+// Call shares the observer's TLS and session handling with the one-shot hooks.
+// Mutations are never retried after uncertain transport or response failures.
+func (c *MemberClient) Call(ctx context.Context, path string, form url.Values, timeout time.Duration) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if timeout == 0 {
+		timeout = c.timeout
+	}
 	if err := c.login(ctx); err != nil {
 		return nil, err
 	}
-	result, err := c.request(ctx, "/api/admin/cluster/state", nil, c.token)
+	result, err := c.request(ctx, path, form, c.token, timeout)
 	if errors.Is(err, ErrSession) && !c.fixedToken {
 		c.token = ""
 		if err = c.login(ctx); err != nil {
 			return nil, err
 		}
-		result, err = c.request(ctx, "/api/admin/cluster/state", nil, c.token)
+		result, err = c.request(ctx, path, form, c.token, timeout)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return ParseState(result.Response)
+	return result.Response, nil
 }

@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -102,7 +103,8 @@ func TestTLSIdentityAndTrust(t *testing.T) {
 			if !test.matching {
 				names = []string{"wrong.example.test"}
 			}
-			c, _ = tlsFixture(t, c, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { okState(w, c, 0) }), names, test.expired)
+			var requests atomic.Int32
+			c, _ = tlsFixture(t, c, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1); okState(w, c, 0) }), names, test.expired)
 			if !test.trusted {
 				c.CAFile = ""
 			}
@@ -114,6 +116,9 @@ func TestTLSIdentityAndTrust(t *testing.T) {
 			_, err = client.State(context.Background())
 			if !errors.Is(err, test.want) {
 				t.Fatalf("error = %v, want %v", err, test.want)
+			}
+			if test.want != nil && requests.Load() != 0 {
+				t.Fatal("TLS failure sent an HTTP request")
 			}
 		})
 	}
@@ -273,5 +278,79 @@ func TestRequestCancellation(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("cancelled request did not stop")
+	}
+}
+
+func TestHookTOTPAndMutationTimeout(t *testing.T) {
+	c := testConfig()
+	c.Members = 1
+	c.TOTP = "123456"
+	var mutations atomic.Int32
+	c, _ = tlsFixture(t, c, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/user/login" {
+			if err := r.ParseForm(); err != nil || r.Form.Get("totp") != "123456" || r.Form.Get("pass") != "synthetic-password" {
+				t.Error("hook login omitted credentials or TOTP")
+				w.WriteHeader(403)
+				return
+			}
+			_, _ = io.WriteString(w, `{"status":"ok","token":"synthetic-session"}`)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer synthetic-session" {
+			t.Error("mutation omitted its session")
+		}
+		mutations.Add(1)
+		time.Sleep(200 * time.Millisecond)
+		_, _ = io.WriteString(w, `{"status":"ok"}`)
+	}), []string{c.MemberName(0)}, false)
+	c.RequestTimeout = 100 * time.Millisecond
+	client, err := NewMemberClient(c, 0, "127.0.0.1", "synthetic-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if _, err := client.Call(context.Background(), "/api/admin/cluster/init", url.Values{"clusterDomain": {c.Domain}}, time.Second); err != nil {
+		t.Fatalf("long-running mutation used the short observation timeout: %v", err)
+	}
+	if mutations.Load() != 1 {
+		t.Fatal("mutation was repeated")
+	}
+}
+
+func TestAPIErrorsAndUncertainMutationAreNotRetried(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		body   string
+		want   error
+	}{
+		{"explicit API rejection", 200, `{"status":"error","errorMessage":"synthetic-password"}`, ErrAPI},
+		{"permanent HTTP error", 400, `{}`, ErrAPI},
+		{"unavailable server", 503, `{}`, ErrTransport},
+		{"incomplete response", 200, `{"status":"ok"`, ErrResponse},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			c := testConfig()
+			c.Members = 1
+			c.TokenAuth = true
+			var calls atomic.Int32
+			c, _ = tlsFixture(t, c, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(test.status)
+				_, _ = io.WriteString(w, test.body)
+			}), []string{c.MemberName(0)}, false)
+			client, err := NewMemberClient(c, 0, "127.0.0.1", "synthetic-token")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			_, err = client.Call(context.Background(), "/api/admin/cluster/initJoin", url.Values{"primaryNodePassword": {"synthetic-password"}}, time.Second)
+			if !errors.Is(err, test.want) || calls.Load() != 1 {
+				t.Fatalf("mutation calls/error = %d/%v", calls.Load(), err)
+			}
+			if strings.Contains(err.Error(), "synthetic-password") {
+				t.Fatal("API error disclosed a credential")
+			}
+		})
 	}
 }

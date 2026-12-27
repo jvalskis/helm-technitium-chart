@@ -74,6 +74,7 @@ member resource suffixes and hashes long names to avoid collisions.
 {{- range $field := list "bootstrap" "updateStrategy" -}}
 {{- if hasKey $.Values $field -}}{{ fail (printf "%s was removed in chart 2.0; all DNS servers use the native StatefulSet cluster" $field) }}{{- end -}}
 {{- end -}}
+{{- if hasKey $m "jobImage" -}}{{ fail "cluster.jobImage was removed; use cluster.hookImage for Go hook image overrides" }}{{- end -}}
 {{- range $field := list "enabled" "managed" "autoJoin" "autoHttps" "primaryReleaseName" "frontService" "bootstrapHttp" "updateTargetOrdinal" -}}
 {{- if hasKey $m $field -}}{{ fail (printf "cluster.%s was removed in chart 2.0; configure the native cluster directly" $field) }}{{- end -}}
 {{- end -}}

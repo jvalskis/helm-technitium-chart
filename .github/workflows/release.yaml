@@ -82,7 +82,7 @@ jobs:
         id: observer
         run: printf 'image=ghcr.io/%s/primary-observer\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
-      - name: Publish observer image
+      - name: Publish cluster agent image
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -94,27 +94,25 @@ jobs:
           provenance: true
           sbom: true
 
-      - name: Verify observer image is public
+      - name: Verify cluster agent image is public
         env:
           OBSERVER_IMAGE: ${{ steps.observer.outputs.image }}
           CHART_VERSION: ${{ steps.chart.outputs.version }}
         run: |
-          python3 - <<'PYTHON'
-          import json, os, urllib.parse, urllib.request
-          repository = os.environ["OBSERVER_IMAGE"].removeprefix("ghcr.io/")
-          query = urllib.parse.urlencode({"service": "ghcr.io", "scope": f"repository:{repository}:pull"})
-          try:
-              with urllib.request.urlopen(f"https://ghcr.io/token?{query}", timeout=30) as response:
-                  token = json.load(response)["token"]
-              request = urllib.request.Request(
-                  f"https://ghcr.io/v2/{repository}/manifests/{os.environ['CHART_VERSION']}",
-                  headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.oci.image.index.v1+json"},
-              )
-              with urllib.request.urlopen(request, timeout=30) as response:
-                  json.load(response)
-          except Exception:
-              raise SystemExit("Observer image cannot be pulled anonymously. Set the GHCR primary-observer package visibility to public, then rerun this job.")
-          PYTHON
+          set -euo pipefail
+          repository="${OBSERVER_IMAGE#ghcr.io/}"
+          visibility_error() {
+            echo "Agent image cannot be pulled anonymously. Set the GHCR primary-observer package visibility to public, then rerun this job." >&2
+            exit 1
+          }
+          token=$(curl --fail --silent --show-error --max-time 30 --get \
+            --data-urlencode service=ghcr.io \
+            --data-urlencode "scope=repository:$repository:pull" \
+            https://ghcr.io/token | jq --exit-status --raw-output '.token') || visibility_error
+          curl --fail --silent --show-error --max-time 30 \
+            --header "Authorization: Bearer $token" \
+            --header 'Accept: application/vnd.oci.image.index.v1+json' \
+            "https://ghcr.io/v2/$repository/manifests/$CHART_VERSION" > /dev/null || visibility_error
 
       - name: Package chart
         id: package

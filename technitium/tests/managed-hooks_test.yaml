@@ -26,7 +26,66 @@ values:
 release:
   name: dns
   namespace: test
+chart:
+  version: 9.8.7
+  appVersion: "15.6.2"
 tests:
+  - it: renders only the service account RBAC and two Go jobs
+    asserts:
+      - hasDocuments:
+          count: 5
+
+  - it: invokes the Go guard without mounted scripts
+    documentIndex: 3
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/jvalskis/helm-technitium-chart/primary-observer:9.8.7
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [guard]
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - notExists:
+          path: spec.template.spec.volumes
+
+  - it: invokes Go membership coordination without mounted scripts
+    documentIndex: 4
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/jvalskis/helm-technitium-chart/primary-observer:9.8.7
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [cluster]
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - notExists:
+          path: spec.template.spec.volumes
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ADMIN_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: dns-technitium-admin
+                key: password
+
+  - it: overrides the hook image independently of the observer
+    documentIndex: 4
+    set:
+      cluster.hookImage.repository: registry.example.test/hooks
+      cluster.hookImage.tag: test-build
+      cluster.hookImage.pullPolicy: Never
+      cluster.roleObserver.image.repository: registry.example.test/observer
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.test/hooks:test-build
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Never
+
   - it: grants only read access to existing StatefulSets
     documentIndex: 1
     asserts:
@@ -37,7 +96,7 @@ tests:
               resources: [statefulsets]
               verbs: [list]
   - it: disables the coordinator Kubernetes token
-    documentIndex: 5
+    documentIndex: 4
     asserts:
       - equal:
           path: spec.template.spec.automountServiceAccountToken
@@ -45,7 +104,7 @@ tests:
       - notExists:
           path: spec.template.spec.serviceAccountName
   - it: permits explicitly authorized initialization on install
-    documentIndex: 5
+    documentIndex: 4
     release:
       upgrade: false
     asserts:
@@ -55,7 +114,7 @@ tests:
             name: ALLOW_INITIALIZE
             value: "true"
   - it: does not permit initialization by default
-    documentIndex: 5
+    documentIndex: 4
     set:
       cluster.initialize: false
     asserts:
@@ -65,7 +124,7 @@ tests:
             name: ALLOW_INITIALIZE
             value: "false"
   - it: ignores a retained initialization flag on upgrade
-    documentIndex: 5
+    documentIndex: 4
     release:
       upgrade: true
     asserts:
@@ -76,7 +135,7 @@ tests:
             value: "false"
 
   - it: always uses HTTPS for coordination
-    documentIndex: 5
+    documentIndex: 4
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -89,7 +148,7 @@ tests:
           path: spec.template.spec.containers[0].env[?(@.name == 'HTTP_PORT')]
 
   - it: keeps coordinator scheduling and DNS independent of member settings
-    documentIndex: 5
+    documentIndex: 4
     set:
       affinity:
         podAntiAffinity:

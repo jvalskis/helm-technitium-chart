@@ -8,9 +8,9 @@ Use working branches and keep changes scoped to the task.
 Run the relevant checks from the repository root:
 
 ```bash
+(cd observer && go test -race ./... && go vet ./...)
 helm lint technitium --values technitium/ci/required-values.yaml
 helm unittest technitium
-python3 -B -m unittest discover -s technitium/tests -p 'managed_*_test.py'
 helm template technitium-test-release technitium --values technitium/ci/cluster-managed.yaml > /tmp/technitium-rendered.yaml
 helm package technitium --destination /tmp
 gitleaks detect --source . --redact --no-banner --config .gitleaks.toml
@@ -31,7 +31,7 @@ site inputs are cluster.domain and cluster.podNetworks; native APIs require HTTP
 
 Run the kind smoke step from action-test.yaml against a disposable cluster.
 It uses the synthetic cluster-managed.yaml fixture with secondaries=0 and
-executes tests/integration/smoke.py inside the observer. Broader lifecycle CI
+runs the Go agent's smoke command in a separate Job. Broader lifecycle CI
 coverage remains separate from this install check.
 
 ## Releases
@@ -48,8 +48,8 @@ Use the same token setup as the Mealie chart repository.
 
 Merge the preparation PR after its checks pass. From the merged commit, create
 and push a `v<version>` tag. The **Release** workflow checks the tag against
-`technitium/Chart.yaml`, runs chart tests, and publishes the same package to GHCR
-and the GitHub Release. Use a new version for every release.
-
-The StatefulSet-only change requires chart 2.0.0. Apply that version through
-Prepare Release after merging; do not change appVersion for this refactoring.
+`technitium/Chart.yaml`, runs chart and Go tests, publishes the cluster agent
+image to GHCR, and publishes the chart package to GHCR and the GitHub Release.
+The agent image tag matches the chart version. Its GHCR package must be
+public before the workflow can publish the chart. Use a new version for every
+release.

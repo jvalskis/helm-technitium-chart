@@ -194,3 +194,10 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: clustering requires config.webServiceEnableHttps=true
+
+  - it: rejects obsolete Python hook image settings
+    set:
+      cluster.jobImage.repository: python
+    asserts:
+      - failedTemplate:
+          errorMessage: cluster.jobImage was removed; use cluster.hookImage for Go hook image overrides

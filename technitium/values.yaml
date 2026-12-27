@@ -294,8 +294,9 @@ cluster:
       limits:
         cpu: 100m
         memory: 128Mi
-  # Python image for the cluster setup and upgrade hooks.
-  jobImage:
-    repository: python
-    tag: 3.12-alpine
+  # Go image for the cluster guard and membership hooks.
+  hookImage:
+    repository: ghcr.io/jvalskis/helm-technitium-chart/primary-observer
+    # Empty follows the chart version, independently of appVersion.
+    tag: ""
     pullPolicy: IfNotPresent

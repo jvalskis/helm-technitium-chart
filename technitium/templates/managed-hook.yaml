@@ -21,7 +21,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */}}
 {{- $name := include "technitium.managedHookName" . -}}
-{{- $image := .Values.cluster.jobImage -}}
+{{- $image := .Values.cluster.hookImage -}}
+{{- $tls := .Values.cluster.tls | default dict -}}
 {{- $networks := .Values.cluster.podNetworks | default list -}}
 {{- if kindIs "string" $networks -}}{{- $networks = splitList "," $networks -}}{{- end -}}
 {{- if not $networks -}}{{- fail "cluster.podNetworks is required for managed clustering" -}}{{- end -}}
@@ -64,22 +65,6 @@ roleRef:
   name: {{ $name }}-agent
   apiGroup: rbac.authorization.k8s.io
 ---
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ $name }}-scripts
-  annotations:
-    helm.sh/hook: pre-install,pre-upgrade
-    helm.sh/hook-weight: "-20"
-    helm.sh/hook-delete-policy: before-hook-creation
-data:
-  managed_api.py: |
-    {{- .Files.Get "files/managed_api.py" | nindent 4 }}
-  guard.py: |
-    {{- .Files.Get "files/managed-guard.py" | nindent 4 }}
-  cluster.py: |
-    {{- .Files.Get "files/managed-cluster.py" | nindent 4 }}
----
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -103,17 +88,15 @@ spec:
           type: RuntimeDefault
       containers:
         - name: guard
-          image: "{{ $image.repository }}:{{ $image.tag }}"
+          image: "{{ $image.repository }}:{{ $image.tag | default .Chart.Version }}"
           imagePullPolicy: {{ $image.pullPolicy | default "IfNotPresent" }}
-          command: [python, /scripts/guard.py]
+          args: [guard]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
             readOnlyRootFilesystem: true
           env:
-            - name: PYTHONDONTWRITEBYTECODE
-              value: "1"
             - name: NAMESPACE
               valueFrom:
                 fieldRef:
@@ -126,14 +109,6 @@ spec:
               value: {{ .Values.cluster.domain | quote }}
             - name: SECONDARIES
               value: {{ .Values.cluster.secondaries | quote }}
-          volumeMounts:
-            - name: scripts
-              mountPath: /scripts
-              readOnly: true
-      volumes:
-        - name: scripts
-          configMap:
-            name: {{ $name }}-scripts
 ---
 apiVersion: batch/v1
 kind: Job
@@ -160,9 +135,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: cluster
-          image: "{{ $image.repository }}:{{ $image.tag }}"
+          image: "{{ $image.repository }}:{{ $image.tag | default .Chart.Version }}"
           imagePullPolicy: {{ $image.pullPolicy | default "IfNotPresent" }}
-          command: [python, /scripts/cluster.py]
+          args: [cluster]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -170,8 +145,6 @@ spec:
             readOnlyRootFilesystem: true
           env:
             {{- include "technitium.managedTlsEnv" . | nindent 12 }}
-            - name: PYTHONDONTWRITEBYTECODE
-              value: "1"
             - name: NAMESPACE
               valueFrom:
                 fieldRef:
@@ -182,10 +155,6 @@ spec:
               value: {{ .Values.cluster.secondaries | quote }}
             - name: CLUSTER_DOMAIN
               value: {{ required "cluster.domain is required for managed clustering" .Values.cluster.domain | quote }}
-            - name: BOOTSTRAP_MEMBER_DOMAIN
-              value: {{ printf "%s-0.%s" (include "technitium.managedMemberName" .) .Values.cluster.domain | quote }}
-            - name: BOOTSTRAP_MEMBER_SERVICE
-              value: {{ printf "%s-0-web" (include "technitium.managedMemberName" .) | quote }}
             - name: MEMBER_BASE
               value: {{ include "technitium.managedMemberName" . | quote }}
             - name: ADMIN_USER
@@ -201,13 +170,11 @@ spec:
               value: {{ $networks | join "," | nospace | quote }}
             - name: HTTPS_PORT
               value: {{ .Values.ports.webHttps | default 53443 | quote }}
+          {{- if or $tls.caSecretName $tls.caConfigMapName }}
           volumeMounts:
             {{- include "technitium.managedCaMount" . | nindent 12 }}
-            - name: scripts
-              mountPath: /scripts
-              readOnly: true
+          {{- end }}
+      {{- if or $tls.caSecretName $tls.caConfigMapName }}
       volumes:
-        - name: scripts
-          configMap:
-            name: {{ $name }}-scripts
         {{- include "technitium.managedCaVolume" . | nindent 8 }}
+      {{- end }}

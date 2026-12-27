@@ -159,9 +159,9 @@ hooks; a render-only deployment is insufficient.
 | `cluster.roleObserver.username` | `""` | Observer username; empty uses cluster.adminUsername. |
 | `cluster.roleObserver.tokenKey` | `""` | Optional bearer-token key in roleObserver.secretName; replaces password login. |
 | `cluster.roleObserver.resources` | `10m/32Mi` requests; `100m/128Mi` limits | Observer requests and limits, independent of DNS container resources. |
-| `cluster.jobImage.repository` | `python` | Image for the Python cluster hooks. |
-| `cluster.jobImage.tag` | `3.12-alpine` | Python hook image tag. |
-| `cluster.jobImage.pullPolicy` | `IfNotPresent` | Hook image pull policy. |
+| `cluster.hookImage.repository` | `ghcr.io/jvalskis/helm-technitium-chart/primary-observer` | Go image for the guard and membership hooks. |
+| `cluster.hookImage.tag` | `""` | Empty uses the chart version, independently of appVersion. |
+| `cluster.hookImage.pullPolicy` | `IfNotPresent` | Hook image pull policy. |
 
 ## Administrator access
 
