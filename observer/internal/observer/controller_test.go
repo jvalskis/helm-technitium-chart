@@ -423,3 +423,28 @@ func TestMemberFailuresClearStaleRoute(t *testing.T) {
 		t.Fatal("unavailable quorum retained the old route")
 	}
 }
+
+func TestCredentialLossClearsRouteUntilObservationRecovers(t *testing.T) {
+	c, k, controller := observedFixture(t)
+	defer controller.closeClients()
+	pod := c.PodName(0)
+	checkRoute := func(wantLabel string) {
+		t.Helper()
+		if _, _, err := controller.ReconcileOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := k.pod(pod).Labels[RoleKey]; got != wantLabel {
+			t.Fatalf("primary label = %q, want %q", got, wantLabel)
+		}
+	}
+
+	checkRoute("primary")
+	if err := os.Remove(c.CredentialFile); err != nil {
+		t.Fatal(err)
+	}
+	checkRoute("")
+	if err := os.WriteFile(c.CredentialFile, []byte("rotated-token"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	checkRoute("primary")
+}

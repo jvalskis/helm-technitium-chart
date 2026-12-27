@@ -57,7 +57,11 @@ spec:
               service:
                 name: {{ include "technitium.fullname" $ }}-web
                 port:
-                  number: {{ .port | default 5380 }}
+                  {{- with .port }}
+                  number: {{ . }}
+                  {{- else }}
+                  name: web-ui-http
+                  {{- end }}
           {{- end }}
     {{- end }}
 {{- end }}

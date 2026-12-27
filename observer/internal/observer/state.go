@@ -99,11 +99,14 @@ func (s *State) Member(name string) *Node {
 	return nil
 }
 
+// Equal compares all fields of two normalized membership records.
+func (a Node) Equal(b Node) bool {
+	return a.ID == b.ID && a.Name == b.Name && a.URL == b.URL && a.Role == b.Role && slices.Equal(a.Addresses, b.Addresses)
+}
+
 // EqualNodes compares complete membership records normalized by ParseState.
 func EqualNodes(a, b []Node) bool {
-	return slices.EqualFunc(a, b, func(a, b Node) bool {
-		return a.ID == b.ID && a.Name == b.Name && a.URL == b.URL && a.Role == b.Role && slices.Equal(a.Addresses, b.Addresses)
-	})
+	return slices.EqualFunc(a, b, Node.Equal)
 }
 
 // ChoosePrimary requires agreement by every available, initialized voter, a
