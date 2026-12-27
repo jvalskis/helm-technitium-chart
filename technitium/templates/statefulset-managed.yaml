@@ -21,46 +21,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */}}
 {{- include "technitium.managedValidate" . -}}
-{{- $tls := .Values.cluster.tls | default dict -}}
-{{- $cert := $tls.serverCertificate | default dict -}}
-{{- $certMount := "" -}}
-{{- if $cert.secretName -}}{{- $certMount = include "technitium.managedServerCertificateMount" . -}}{{- end -}}
-{{- $pod := include "technitium.memberPod" . | fromYaml -}}
-{{- $_ := set $pod.metadata.labels "app.kubernetes.io/component" "cluster-member" -}}
-{{- $containers := list -}}
-{{- range $container := $pod.spec.containers -}}
-  {{- if eq $container.name "technitium-dns-server" -}}
-    {{- $env := list (dict "name" "POD_NAME" "valueFrom" (dict "fieldRef" (dict "fieldPath" "metadata.name"))) -}}
-    {{- range $item := $container.env -}}
-      {{- $env = append $env $item -}}
-    {{- end -}}
-    {{- if or $tls.caSecretName $tls.caConfigMapName -}}
-      {{- $env = append $env (dict "name" "SSL_CERT_FILE" "value" "/peer-ca/ca.crt") -}}
-      {{- $_ := set $container "volumeMounts" (concat $container.volumeMounts (include "technitium.managedCaMount" $ | fromYamlArray)) -}}
-    {{- end -}}
-    {{- if $cert.secretName -}}
-      {{- $_ := set $container "volumeMounts" (append $container.volumeMounts (dict "name" "managed-server-tls" "mountPath" $certMount "readOnly" true)) -}}
-      {{- if $cert.passwordSecretName -}}
-        {{- $env = append $env (dict "name" "DNS_SERVER_WEB_SERVICE_TLS_CERTIFICATE_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" $cert.passwordSecretName "key" ($cert.passwordKey | default "password")))) -}}
-      {{- end -}}
-    {{- end -}}
-    {{- $_ := set $container "env" $env -}}
-    {{- $containers = append $containers $container -}}
-  {{- end -}}
-{{- end -}}
-{{- $_ := set $pod.spec "containers" $containers -}}
-{{- $volumes := list -}}
-{{- range $volume := $pod.spec.volumes -}}
-  {{- if eq $volume.name "logs" -}}{{- $volumes = append $volumes $volume -}}{{- end -}}
-{{- end -}}
-{{- $volumes = concat $volumes (include "technitium.managedCaVolume" . | fromYamlArray) -}}
-{{- if $cert.secretName -}}
-  {{/* A nested path ends in a regular file, so .NET observes renewed file timestamps. */}}
-  {{- $key := $cert.key | default "keystore.p12" -}}
-  {{- $items := list (dict "key" $key "path" (trimPrefix (printf "%s/" $certMount) (clean .Values.config.webServiceTlsCertificatePath))) -}}
-  {{- $volumes = append $volumes (dict "name" "managed-server-tls" "secret" (dict "secretName" $cert.secretName "defaultMode" 288 "items" $items)) -}}
-{{- end -}}
-{{- $_ := set $pod.spec "volumes" $volumes -}}
 {{- $p := .Values.persistence | default dict -}}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -79,7 +39,7 @@ spec:
       {{- include "technitium.selectorLabels" . | nindent 6 }}
       app.kubernetes.io/component: cluster-member
   template:
-    {{- toYaml $pod | nindent 4 }}
+    {{- include "technitium.memberPod" . | nindent 4 }}
   volumeClaimTemplates:
     - metadata:
         name: config-storage

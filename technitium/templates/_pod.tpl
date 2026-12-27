@@ -21,12 +21,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */}}
 {{- define "technitium.memberPod" -}}
+{{- $tls := .Values.cluster.tls | default dict -}}
+{{- $cert := $tls.serverCertificate | default dict -}}
+{{- $certMount := "" -}}
+{{- if $cert.secretName -}}
+  {{- $certMount = include "technitium.managedServerCertificateMount" . -}}
+{{- end -}}
 metadata:
   labels:
     {{- include "technitium.selectorLabels" . | nindent 4 }}
-    {{- with include "technitium.clusterLabels" . | trim }}
-    {{- . | nindent 4 }}
-    {{- end }}
+    {{- include "technitium.clusterLabels" . | nindent 4 }}
+    app.kubernetes.io/component: cluster-member
 spec:
   {{- $config := .Values.config | default dict }}
   {{- $adminSecret := $config.existingSecret | default "" }}
@@ -128,6 +133,10 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
         - name: DNS_SERVER_DOMAIN
           value: {{ printf "$(POD_NAME).%s" .Values.cluster.domain | quote }}
         - name: DNS_SERVER_ADMIN_PASSWORD
@@ -209,12 +218,44 @@ spec:
         - name: DNS_SERVER_LOG_USING_LOCAL_TIME
           value: {{ .Values.config.logLocalTime | quote }}
         {{- end }}
+        {{- if or $tls.caSecretName $tls.caConfigMapName }}
+        - name: SSL_CERT_FILE
+          value: /peer-ca/ca.crt
+        {{- end }}
+        {{- if $cert.passwordSecretName }}
+        - name: DNS_SERVER_WEB_SERVICE_TLS_CERTIFICATE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ $cert.passwordSecretName | quote }}
+              key: {{ $cert.passwordKey | default "password" | quote }}
+        {{- end }}
       volumeMounts:
         - name: config-storage
           mountPath: /etc/dns
         - name: logs
           mountPath: /var/log/technitium
+        {{- with include "technitium.managedCaMount" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- if $cert.secretName }}
+        - name: managed-server-tls
+          mountPath: {{ $certMount | quote }}
+          readOnly: true
+        {{- end }}
   volumes:
     - name: logs
       emptyDir: {}
+    {{- with include "technitium.managedCaVolume" . }}
+    {{- . | nindent 4 }}
+    {{- end }}
+    {{- if $cert.secretName }}
+    - name: managed-server-tls
+      secret:
+        secretName: {{ $cert.secretName | quote }}
+        defaultMode: 288 # 0440
+        {{- /* The nested file exposes the renewed certificate's timestamp to .NET. */}}
+        items:
+          - key: {{ $cert.key | default "keystore.p12" | quote }}
+            path: {{ trimPrefix (printf "%s/" $certMount) (clean .Values.config.webServiceTlsCertificatePath) | quote }}
+    {{- end }}
 {{- end -}}
