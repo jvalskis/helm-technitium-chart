@@ -6,12 +6,14 @@ package observer
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"sort"
 )
 
 var ErrInvalidState = errors.New("invalid Technitium cluster state")
+var errAmbiguousPrimary = fmt.Errorf("%w: expected exactly one primary", ErrInvalidState)
 
 type Node struct {
 	ID        int64
@@ -70,7 +72,7 @@ func ParseState(data []byte) (*State, error) {
 	}
 	sort.Slice(s.Nodes, func(i, j int) bool { return s.Nodes[i].Name < s.Nodes[j].Name })
 	if s.Primary() == nil {
-		return nil, ErrInvalidState
+		return nil, errAmbiguousPrimary
 	}
 	return s, nil
 }
@@ -97,10 +99,14 @@ func (s *State) Member(name string) *Node {
 	return nil
 }
 
-func sameNodes(a, b []Node) bool {
-	return slices.EqualFunc(a, b, func(a, b Node) bool {
-		return a.ID == b.ID && a.Name == b.Name && a.URL == b.URL && a.Role == b.Role && slices.Equal(a.Addresses, b.Addresses)
-	})
+// Equal compares all fields of two normalized membership records.
+func (a Node) Equal(b Node) bool {
+	return a.ID == b.ID && a.Name == b.Name && a.URL == b.URL && a.Role == b.Role && slices.Equal(a.Addresses, b.Addresses)
+}
+
+// EqualNodes compares complete membership records normalized by ParseState.
+func EqualNodes(a, b []Node) bool {
+	return slices.EqualFunc(a, b, Node.Equal)
 }
 
 // ChoosePrimary requires agreement by every available, initialized voter, a
@@ -131,7 +137,7 @@ func ChoosePrimary(c Config, states []*State, ips []string) string {
 		if own == nil || ips[i] == "" || !slices.Contains(own.Addresses, ips[i]) {
 			return ""
 		}
-		if canonical != nil && !sameNodes(canonical.Nodes, state.Nodes) {
+		if canonical != nil && !EqualNodes(canonical.Nodes, state.Nodes) {
 			return ""
 		}
 		canonical, votes[i] = state, state

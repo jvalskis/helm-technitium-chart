@@ -5,6 +5,7 @@ package hooks
 
 import (
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +50,14 @@ func ConfigFromEnv(getenv func(string) string, guard bool) (Config, error) {
 	if c.Peer.Username == "" || c.Password == "" || c.Networks == "" {
 		return Config{}, fmt.Errorf("ADMIN_USER, ADMIN_PASSWORD and POD_NETWORKS are required")
 	}
+	networks := strings.Split(c.Networks, ",")
+	for i, entry := range networks {
+		networks[i] = strings.TrimSpace(entry)
+		if _, err := netip.ParsePrefix(networks[i]); err != nil {
+			return Config{}, fmt.Errorf("POD_NETWORKS entry %d (%q) must be a CIDR prefix", i+1, entry)
+		}
+	}
+	c.Networks = strings.Join(networks, ",")
 	for name, dest := range map[string]*bool{"VERIFY_TLS": &c.Peer.VerifyTLS, "ALLOW_INITIALIZE": &c.AllowInitialize} {
 		if value := getenv(name); value != "" {
 			*dest, err = strconv.ParseBool(value)

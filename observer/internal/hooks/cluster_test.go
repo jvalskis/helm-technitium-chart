@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jvalskis/helm-technitium-chart/observer/internal/observer"
@@ -264,6 +265,25 @@ func TestInvalidSavedStateIsRejectedBeforeMutation(t *testing.T) {
 	}
 }
 
+func TestExpansionRejectsDisagreementAboutThirdMemberBeforeWriting(t *testing.T) {
+	api, cluster := fixture(4, 3)
+	api.stateChange = func(ordinal int, state map[string]any) {
+		if ordinal == 1 {
+			// Only member 1's view of member 2 is stale during discovery.
+			state["clusterNodes"].([]map[string]any)[2]["id"] = 999
+			api.stateChange = nil
+		}
+	}
+
+	err := cluster.Run(context.Background())
+	for _, write := range api.calls {
+		t.Errorf("unexpected write to %s on member %d", write.path, write.ordinal)
+	}
+	if err == nil || !strings.Contains(err.Error(), "conflicts with the current primary's membership") {
+		t.Fatalf("expected a membership conflict before expansion, got %v", err)
+	}
+}
+
 func TestPromotedPrimaryReceivesSettings(t *testing.T) {
 	a, c := fixture(2, 2)
 	a.primary = 1
@@ -279,11 +299,7 @@ func TestPartialJoinRequiresExplicitRecovery(t *testing.T) {
 	a, c := fixture(2, 1)
 	a.partialJoin = true
 	a.lost["/api/admin/cluster/initJoin"] = true
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
-	if err := c.Run(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("partial join: %v", err)
-	}
+	requireHookTimeout(t, c, 1, "wait for join convergence")
 	if len(mutations(a)) != 1 {
 		t.Fatal("uncertain join was blindly retried")
 	}
@@ -301,13 +317,53 @@ func TestUnavailablePeerNeverAuthorizesInitialization(t *testing.T) {
 	a, c := fixture(2, 0)
 	c.Config.AllowInitialize = true
 	a.readError = observer.ErrTransport
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	if err := c.Run(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatal(err)
+	requireHookTimeout(t, c, 0, "discover cluster state")
+	if a.closed != 1 {
+		t.Fatalf("closed %d clients after discovery failed, want 1", a.closed)
 	}
 	if len(a.calls) > 0 {
 		t.Fatal("unreachable peers authorized initialization")
+	}
+}
+
+func TestDiscoveryClosesOpenedClientsOnSetupFailure(t *testing.T) {
+	a, c := fixture(2, 0)
+	newClient := c.NewClient
+	c.NewClient = func(i int, ip string) (memberClient, error) {
+		if i == 1 {
+			return (*fakeClient)(nil), observer.ErrCertificate
+		}
+		return newClient(i, ip)
+	}
+	requireOperationError(t, c.Run(t.Context()), observer.ErrCertificate, a.cfg.Peer.MemberName(1), "create discovery client")
+	if a.closed != 1 {
+		t.Fatalf("closed %d clients after setup failed, want 1", a.closed)
+	}
+}
+
+func TestMembershipConvergenceTimeoutNamesLaggingMember(t *testing.T) {
+	a, c := fixture(2, 2)
+	a.stateChange = func(i int, state map[string]any) {
+		if i == 1 && len(a.calls) > 0 {
+			state["clusterNodes"].([]map[string]any)[1]["id"] = 99
+		}
+	}
+	requireHookTimeout(t, c, 1, "wait for membership convergence")
+}
+
+func requireHookTimeout(t *testing.T, c *Cluster, ordinal int, operation string) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*c.PollInterval)
+		defer cancel()
+		requireOperationError(t, c.Run(ctx), context.DeadlineExceeded, c.Config.Peer.MemberName(ordinal), operation)
+	})
+}
+
+func requireOperationError(t *testing.T, err, cause error, member, operation string) {
+	t.Helper()
+	if !errors.Is(err, cause) || !strings.Contains(err.Error(), member) || !strings.Contains(err.Error(), operation) {
+		t.Fatalf("got %v, want %v with member %q and operation %q", err, cause, member, operation)
 	}
 }
 
@@ -323,9 +379,7 @@ func TestDiscoveryCancellation(t *testing.T) {
 	c.Config.AllowInitialize = true
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := c.Run(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
+	requireOperationError(t, c.Run(ctx), context.Canceled, a.cfg.Peer.MemberName(0), "resolve Service")
 	if len(a.calls) > 0 {
 		t.Fatal("cancelled hook mutated membership")
 	}

@@ -89,7 +89,7 @@ or host-network configuration beyond this chart's port setting.
 | `ingress.enabled` | `false` | Create an Ingress targeting the management Service. |
 | `ingress.className` | `""` | IngressClass name. |
 | `ingress.annotations` | `{}` | Ingress annotations. |
-| `ingress.hosts` | One `technitium.example.local` host: `/`, `Prefix`, port `5380` | Host/path rules. Each path supports path, pathType and port. |
+| `ingress.hosts` | One `technitium.example.local` host with path `/`, type `Prefix`, and Service port `web-ui-http` | Each path supports an optional numeric Service port override. |
 | `ingress.tls` | `[]` | Ingress TLS hosts and Secret references; separate from Technitium peer TLS. |
 
 ### Workload and ServiceAccount
@@ -244,11 +244,10 @@ ingress:
       paths:
         - path: /
           pathType: Prefix
-          port: 5380
 ```
 
-Set each path's `port` to the management Service port you intend to use. Omitted
-path ports default to `5380`; omitted path types default to
+Paths use the named Service port `web-ui-http`, which follows `ports.webHttp`.
+Set a path's `port` to choose a specific numeric Service port. Omitted path types default to
 `ImplementationSpecific`. Ingress TLS is configured separately from the DNS
 server's HTTPS and peer certificates.
 

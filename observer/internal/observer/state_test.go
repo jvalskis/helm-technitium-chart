@@ -120,7 +120,7 @@ func TestParseState(t *testing.T) {
 	slices.Reverse(nodes)
 	encoded, _ := json.Marshal(reversed)
 	other, err := ParseState(encoded)
-	if err != nil || !sameNodes(s.Nodes, other.Nodes) {
+	if err != nil || !EqualNodes(s.Nodes, other.Nodes) {
 		t.Fatal("membership ordering changed the decision")
 	}
 	if _, err := ParseState([]byte(`{"dnsServerDomain":"old","clusterInitialized":false}`)); err != nil {

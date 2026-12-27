@@ -32,16 +32,17 @@ tests:
       - hasDocuments:
           count: 0
 
-  - it: routes the default ingress to the primary web Service
+  - it: follows the named HTTP port when the web Service port changes
     set:
       ingress.enabled: true
+      ports.webHttp: 8181
     asserts:
       - equal:
           path: spec.rules[0].http.paths[0].backend.service
           value:
             name: dns-technitium-web
             port:
-              number: 5380
+              name: web-ui-http
 
   - it: routes managed ingress through the observed primary
     values:

@@ -45,16 +45,17 @@ type cachedMember struct {
 // Controller has a single reconciliation worker. Only member HTTP reads run in
 // parallel; Kubernetes label changes are serialized and conditional.
 type Controller struct {
-	Config          Config
-	Pods            coreclient.PodInterface
-	CheckLeadership func(context.Context) error
-	Log             *slog.Logger
-	Clock           clock.Clock
-	Resolver        resolver
-	term            string
-	clients         []cachedMember
-	credential      string
-	lastMemberError []string
+	Config                Config
+	Pods                  coreclient.PodInterface
+	CheckLeadership       func(context.Context) error
+	Log                   *slog.Logger
+	Clock                 clock.Clock
+	Resolver              resolver
+	term                  string
+	clients               []cachedMember
+	credential            string
+	credentialUnavailable bool
+	lastMemberError       []string
 }
 
 func NewController(c Config, pods coreclient.PodInterface, check func(context.Context) error, log *slog.Logger) *Controller {
@@ -77,9 +78,16 @@ func (c *Controller) closeClients() {
 
 func (c *Controller) Observe(ctx context.Context) (string, error) {
 	credential, err := os.ReadFile(c.Config.CredentialFile)
-	if err != nil {
-		return "", errors.New("cannot read observer credential")
+	if err != nil || len(credential) == 0 {
+		if !c.credentialUnavailable {
+			c.Log.Warn("observer credential is missing, unreadable or empty")
+			c.closeClients()
+			c.credential = ""
+			c.credentialUnavailable = true
+		}
+		return "", ctx.Err()
 	}
+	c.credentialUnavailable = false
 	if string(credential) != c.credential {
 		c.closeClients()
 		c.credential = string(credential)
@@ -125,19 +133,27 @@ func (c *Controller) Observe(ctx context.Context) (string, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
+	var ambiguousPrimary bool
 	for i, err := range results {
+		if errors.Is(err, errAmbiguousPrimary) {
+			ambiguousPrimary = true
+		}
 		message := ""
 		if err != nil {
 			message = err.Error()
 		}
 		if message != c.lastMemberError[i] {
 			if err != nil {
-				c.Log.Warn("member observation unavailable", "member", c.Config.PodName(i), "error", message)
+				c.Log.Warn("member observation failed", "member", c.Config.PodName(i), "error", message)
 			} else {
 				c.Log.Info("member observation recovered", "member", c.Config.PodName(i))
 			}
 			c.lastMemberError[i] = message
 		}
+	}
+	if ambiguousPrimary {
+		// A member reported conflicting leadership. Reconcile an empty route.
+		return "", nil
 	}
 	return ChoosePrimary(c.Config, states, ips), nil
 }

@@ -131,7 +131,6 @@ ingress:
       paths:
         - path: /
           pathType: Prefix
-          port: 5380
   tls: []
   #  - secretName: technitium-tls
   #    hosts:

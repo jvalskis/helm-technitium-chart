@@ -53,19 +53,7 @@ func transient(err error) bool {
 	return errors.Is(err, observer.ErrTransport) || errors.Is(err, observer.ErrResponse) || errors.Is(err, observer.ErrInvalidState)
 }
 
-func (c *Cluster) retry(ctx context.Context, operation func() error) error {
-	return wait.PollUntilContextCancel(ctx, c.PollInterval, true, func(ctx context.Context) (bool, error) {
-		if err := operation(); err != nil {
-			if transient(err) {
-				return false, nil
-			}
-			return false, err
-		}
-		return true, nil
-	})
-}
-
-func (c *Cluster) state(ctx context.Context, m *member, predicate func(*observer.State) (bool, error)) (*observer.State, error) {
+func (c *Cluster) state(ctx context.Context, m *member, operation string, predicate func(*observer.State) (bool, error)) (*observer.State, error) {
 	var result *observer.State
 	err := wait.PollUntilContextCancel(ctx, c.PollInterval, true, func(ctx context.Context) (bool, error) {
 		s, err := m.client.State(ctx)
@@ -75,17 +63,19 @@ func (c *Cluster) state(ctx context.Context, m *member, predicate func(*observer
 			}
 			return false, err
 		}
-		if predicate != nil {
-			ok, err := predicate(s)
-			if !ok || err != nil {
-				return false, err
-			}
-		}
 		result = s
-		return true, nil
+		if predicate == nil {
+			return true, nil
+		}
+		return predicate(s)
 	})
-	return result, err
+	if err != nil {
+		return nil, fmt.Errorf("%s: %s: %w", m.name, operation, err)
+	}
+	return result, nil
 }
+
+func initialized(s *observer.State) (bool, error) { return s.Initialized, nil }
 
 func checkDomain(s *observer.State, expected, bootstrap, domain string) error {
 	if s.Name != expected {
@@ -100,18 +90,14 @@ func checkDomain(s *observer.State, expected, bootstrap, domain string) error {
 	return nil
 }
 
-func sameNode(a, b *observer.Node) bool {
-	return a != nil && b != nil && a.ID == b.ID && a.Name == b.Name && a.URL == b.URL && a.Role == b.Role && slices.Equal(a.Addresses, b.Addresses)
-}
-
-func checkMembership(s *observer.State, expected, bootstrap, domain string, anchor *observer.Node) error {
-	if err := checkDomain(s, expected, bootstrap, domain); err != nil {
+func checkMembership(s *observer.State, expected, domain string, anchor *observer.Node) error {
+	if err := checkDomain(s, expected, anchor.Name, domain); err != nil {
 		return err
 	}
 	if !s.Initialized {
 		return fmt.Errorf("member %s lost cluster state", expected)
 	}
-	node := s.Member(bootstrap)
+	node := s.Member(anchor.Name)
 	// The stable anchor excludes role: a deliberately promoted member can be primary.
 	if node == nil || node.ID != anchor.ID || node.URL != anchor.URL || !slices.Equal(node.Addresses, anchor.Addresses) {
 		return fmt.Errorf("member %s has conflicting cluster membership", expected)
@@ -122,175 +108,208 @@ func checkMembership(s *observer.State, expected, bootstrap, domain string, anch
 func (c *Cluster) Run(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	cfg := c.Config
-	bootstrapName := cfg.Peer.MemberName(0)
-	members := make([]*member, 0, cfg.Peer.Members)
+	members := make([]member, c.Config.Peer.Members)
 	defer func() {
 		for _, m := range members {
-			m.client.Close()
+			if m.client != nil {
+				m.client.Close()
+			}
 		}
 	}()
-	for i := range cfg.Peer.Members {
-		m := &member{name: cfg.Peer.MemberName(i)}
-		err := c.retry(ctx, func() error {
-			addresses, err := c.Resolver.LookupIPAddr(ctx, fmt.Sprintf("%s-web.%s.svc", cfg.Peer.PodName(i), cfg.Peer.Namespace))
+	if err := c.discover(ctx, members); err != nil {
+		return err
+	}
+	if !members[0].state.Initialized {
+		if err := c.validateInitialization(members); err != nil {
+			return err
+		}
+		if err := c.initialize(ctx, &members[0]); err != nil {
+			return err
+		}
+	}
+	cluster, err := c.validateMembership(ctx, members)
+	if err != nil {
+		return err
+	}
+	return c.reconcile(ctx, members, cluster)
+}
+
+func (c *Cluster) discover(ctx context.Context, members []member) error {
+	peer := c.Config.Peer
+	for i := range members {
+		m := &members[i]
+		m.name = peer.MemberName(i)
+		service := fmt.Sprintf("%s-web.%s.svc", peer.PodName(i), peer.Namespace)
+		err := wait.PollUntilContextCancel(ctx, c.PollInterval, true, func(ctx context.Context) (bool, error) {
+			addresses, err := c.Resolver.LookupIPAddr(ctx, service)
 			if err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				return observer.ErrTransport
+				return false, ctx.Err()
 			}
 			for _, address := range addresses {
 				if ip := address.IP.To4(); ip != nil {
 					m.ip = ip.String()
-					return nil
+					return true, nil
 				}
 			}
-			return observer.ErrTransport
+			return false, nil
 		})
 		if err != nil {
-			return err
+			return fmt.Errorf("%s: resolve Service %s during discovery: %w", m.name, service, err)
 		}
-		m.client, err = c.NewClient(i, m.ip)
+		client, err := c.NewClient(i, m.ip)
+		if err != nil {
+			return fmt.Errorf("%s: create discovery client: %w", m.name, err)
+		}
+		m.client = client
+		m.state, err = c.state(ctx, m, "discover cluster state", nil)
 		if err != nil {
 			return err
 		}
-		members = append(members, m)
-		m.state, err = c.state(ctx, m, nil)
-		if err != nil {
-			return err
-		}
-		if err := checkDomain(m.state, m.name, bootstrapName, cfg.Peer.Domain); err != nil {
+		if err := checkDomain(m.state, m.name, peer.MemberName(0), peer.Domain); err != nil {
 			return err
 		}
 	}
-	bootstrap := members[0]
-	if !bootstrap.state.Initialized {
-		for _, m := range members[1:] {
-			if m.state.Initialized {
-				return errors.New("another member is clustered while ordinal zero is unclustered; recover membership manually")
-			}
-		}
-		if !cfg.AllowInitialize {
-			return errors.New("ordinal zero is unclustered; initialize it explicitly or recover its saved state before retrying")
-		}
-		_, err := bootstrap.client.Call(ctx, "/api/admin/cluster/init", url.Values{"clusterDomain": {cfg.Peer.Domain}, "primaryNodeIpAddresses": {bootstrap.ip}}, 120*time.Second)
-		if err != nil {
-			if !transient(err) {
-				return err
-			}
-			c.Log.Warn("init response uncertain; inspecting persisted state")
-		}
-		bootstrap.state, err = c.state(ctx, bootstrap, func(s *observer.State) (bool, error) { return s.Initialized, nil })
-		if err != nil {
-			return err
-		}
-		if err := checkDomain(bootstrap.state, bootstrap.name, bootstrapName, cfg.Peer.Domain); err != nil {
-			return err
+	return nil
+}
+
+func (c *Cluster) validateInitialization(members []member) error {
+	for _, m := range members[1:] {
+		if m.state.Initialized {
+			return errors.New("another member is clustered while ordinal zero is unclustered; recover membership manually")
 		}
 	}
-	anchor := bootstrap.state.Member(bootstrapName)
-	if anchor == nil {
-		return errors.New("bootstrap member state does not include its stable identity")
+	if !c.Config.AllowInitialize {
+		return errors.New("ordinal zero is unclustered; initialize it explicitly or recover its saved state before retrying")
 	}
-	primary := bootstrap.state.Primary()
-	if primary == nil {
-		return observer.ErrInvalidState
+	return nil
+}
+
+func (c *Cluster) initialize(ctx context.Context, bootstrap *member) error {
+	domain := c.Config.Peer.Domain
+	_, err := bootstrap.client.Call(ctx, "/api/admin/cluster/init", url.Values{"clusterDomain": {domain}, "primaryNodeIpAddresses": {bootstrap.ip}}, 120*time.Second)
+	if err != nil {
+		if !transient(err) {
+			return fmt.Errorf("%s: initialize cluster: %w", bootstrap.name, err)
+		}
+		c.Log.Warn("init response uncertain; inspecting persisted state", "member", bootstrap.name)
 	}
-	peers := make(map[string]*member, len(members))
-	for _, m := range members {
-		peers[m.name] = m
-	}
-	active := peers[primary.Name]
-	if active == nil || !slices.Contains(primary.Addresses, active.ip) {
-		return errors.New("current primary does not match an expected member's stable peer address")
-	}
-	activeState, err := c.state(ctx, active, nil)
+	bootstrap.state, err = c.state(ctx, bootstrap, "wait for cluster initialization", initialized)
 	if err != nil {
 		return err
 	}
-	check := func(s *observer.State, name string) error {
-		return checkMembership(s, name, bootstrapName, cfg.Peer.Domain, anchor)
+	return checkDomain(bootstrap.state, bootstrap.name, bootstrap.name, domain)
+}
+
+type membership struct {
+	primary             *member
+	primaryNode, anchor *observer.Node
+}
+
+func (c *Cluster) validateMembership(ctx context.Context, members []member) (membership, error) {
+	bootstrap := &members[0]
+	anchor := bootstrap.state.Member(bootstrap.name)
+	if anchor == nil {
+		return membership{}, errors.New("bootstrap member state does not include its stable identity")
 	}
-	if err := check(activeState, active.name); err != nil {
-		return err
+	primary := bootstrap.state.Primary()
+	if primary == nil {
+		return membership{}, observer.ErrInvalidState
+	}
+	peers := make(map[string]*member, len(members))
+	for i := range members {
+		peers[members[i].name] = &members[i]
+	}
+	active := peers[primary.Name]
+	if active == nil || !slices.Contains(primary.Addresses, active.ip) {
+		return membership{}, errors.New("current primary does not match an expected member's stable peer address")
+	}
+	activeState, err := c.state(ctx, active, "validate primary membership", nil)
+	if err != nil {
+		return membership{}, err
+	}
+	if err := checkMembership(activeState, active.name, c.Config.Peer.Domain, anchor); err != nil {
+		return membership{}, err
 	}
 	for _, node := range activeState.Nodes {
 		if peers[node.Name] == nil {
-			return errors.New("cluster contains members outside the requested StatefulSet; remove members deliberately before changing topology")
+			return membership{}, errors.New("cluster contains members outside the requested StatefulSet; remove members deliberately before changing topology")
 		}
 	}
-	if !sameNode(activeState.Member(primary.Name), primary) {
-		return errors.New("members disagree about the current primary; retry after membership converges")
-	}
-	// Validate all saved members before changing settings or initiating joins.
 	for _, m := range members {
 		saved := activeState.Member(m.name)
 		if m.state.Initialized {
-			if err := check(m.state, m.name); err != nil {
-				return err
-			}
-			if !sameNode(m.state.Member(m.name), saved) {
-				return fmt.Errorf("member %s conflicts with the current primary's membership", m.name)
-			}
-			if !sameNode(m.state.Member(primary.Name), primary) {
-				return fmt.Errorf("member %s disagrees about the current primary", m.name)
+			if saved == nil || !observer.EqualNodes(m.state.Nodes, activeState.Nodes) {
+				return membership{}, fmt.Errorf("member %s conflicts with the current primary's membership", m.name)
 			}
 			if !slices.Contains(saved.Addresses, m.ip) {
-				return fmt.Errorf("member %s has a different saved peer address", m.name)
+				return membership{}, fmt.Errorf("member %s has a different saved peer address", m.name)
 			}
 		} else if saved != nil {
-			return fmt.Errorf("registered member %s lost local cluster state; recover it explicitly", m.name)
+			return membership{}, fmt.Errorf("registered member %s lost local cluster state; recover it explicitly", m.name)
 		}
 	}
+	return membership{primary: active, primaryNode: primary, anchor: anchor}, nil
+}
+
+func (c *Cluster) reconcile(ctx context.Context, members []member, cluster membership) error {
+	cfg := c.Config
+	active := cluster.primary
 	if _, err := active.client.Call(ctx, "/api/settings/set", url.Values{"zoneTransferAllowedNetworks": {cfg.Networks}, "notifyAllowedNetworks": {cfg.Networks}}, 0); err != nil {
-		return err
+		return fmt.Errorf("%s: update cluster settings: %w", active.name, err)
 	}
-	for _, m := range members[1:] {
+	for i := range members {
+		m := &members[i]
 		if m.state.Initialized {
 			continue
 		}
 		_, err := m.client.Call(ctx, "/api/admin/cluster/initJoin", url.Values{
-			"secondaryNodeIpAddresses": {m.ip}, "primaryNodeUrl": {primary.URL}, "primaryNodeIpAddress": {active.ip},
+			"secondaryNodeIpAddresses": {m.ip}, "primaryNodeUrl": {cluster.primaryNode.URL}, "primaryNodeIpAddress": {active.ip},
 			"ignoreCertificateErrors": {strconv.FormatBool(!cfg.Peer.VerifyTLS)}, "primaryNodeUsername": {cfg.Peer.Username},
 			"primaryNodePassword": {cfg.Password}, "primaryNodeTotp": {cfg.Peer.TOTP}}, 150*time.Second)
 		if err != nil {
 			if !transient(err) {
-				return err
+				return fmt.Errorf("%s: join cluster: %w", m.name, err)
 			}
 			c.Log.Warn("join response uncertain; inspecting persisted state", "member", m.name)
 		}
-		observed, err := c.state(ctx, m, func(s *observer.State) (bool, error) { return s.Initialized, nil })
+		observed, err := c.state(ctx, m, "wait for join convergence", initialized)
 		if err != nil {
 			return err
 		}
-		if err := check(observed, m.name); err != nil {
+		if err := checkMembership(observed, m.name, cfg.Peer.Domain, cluster.anchor); err != nil {
 			return err
 		}
 		c.Log.Info("member joined", "member", m.name)
 	}
-	final, err := c.state(ctx, active, func(s *observer.State) (bool, error) { return s.Initialized, nil })
+	return c.verifyConvergence(ctx, members, cluster)
+}
+
+func (c *Cluster) verifyConvergence(ctx context.Context, members []member, cluster membership) error {
+	active := cluster.primary
+	domain := c.Config.Peer.Domain
+	final, err := c.state(ctx, active, "wait for final primary membership", initialized)
 	if err != nil {
 		return err
 	}
-	if err := check(final, active.name); err != nil {
+	if err := checkMembership(final, active.name, domain, cluster.anchor); err != nil {
 		return err
 	}
-	if len(final.Nodes) != len(peers) || !sameNode(final.Member(primary.Name), primary) {
+	if primary := final.Primary(); len(final.Nodes) != len(members) || primary == nil || !primary.Equal(*cluster.primaryNode) {
 		return errors.New("primary membership changed unexpectedly while joining; inspect state before retrying")
 	}
-	for _, node := range final.Nodes {
-		m := peers[node.Name]
-		if m == nil || !slices.Contains(node.Addresses, m.ip) {
+	for _, m := range members {
+		node := final.Member(m.name)
+		if node == nil || !slices.Contains(node.Addresses, m.ip) {
 			return errors.New("final membership has a different saved peer address")
 		}
 	}
-	for _, m := range members {
-		_, err := c.state(ctx, m, func(s *observer.State) (bool, error) {
-			if err := check(s, m.name); err != nil {
+	for i := range members {
+		m := &members[i]
+		_, err := c.state(ctx, m, "wait for membership convergence", func(s *observer.State) (bool, error) {
+			if err := checkMembership(s, m.name, domain, cluster.anchor); err != nil {
 				return false, err
 			}
-			return slices.EqualFunc(s.Nodes, final.Nodes, func(a, b observer.Node) bool { return sameNode(&a, &b) }), nil
+			return observer.EqualNodes(s.Nodes, final.Nodes), nil
 		})
 		if err != nil {
 			return err

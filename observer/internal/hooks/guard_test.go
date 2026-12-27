@@ -107,4 +107,15 @@ func TestHookConfiguration(t *testing.T) {
 	if err != nil || c.Peer.VerifyTLS || !c.AllowInitialize {
 		t.Fatal("explicit fixture options ignored")
 	}
+	env["POD_NETWORKS"] = "10.244.0.0/16, fd00::/64"
+	c, err = ConfigFromEnv(get, false)
+	if err != nil || c.Networks != "10.244.0.0/16,fd00::/64" {
+		t.Fatalf("dual-stack Pod networks = %q, error = %v", c.Networks, err)
+	}
+	for _, invalid := range []string{"10.244.0.0/99", "10.244.0.0", "10.24 4.0.0/16", ""} {
+		env["POD_NETWORKS"] = "10.244.0.0/16," + invalid
+		if _, err := ConfigFromEnv(get, false); err == nil || !strings.Contains(err.Error(), "POD_NETWORKS") || !strings.Contains(err.Error(), invalid) {
+			t.Errorf("expected a POD_NETWORKS error identifying %q, got %v", invalid, err)
+		}
+	}
 }

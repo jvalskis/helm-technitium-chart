@@ -60,7 +60,6 @@ ingress:
       paths:
         - path: /
           pathType: Prefix
-          port: 5380
 ```
 
 The ingress forwards HTTP to `-web`. Until a primary is identified, this
